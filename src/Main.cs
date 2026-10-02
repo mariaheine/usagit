@@ -34,14 +34,65 @@ Label label = new ()
     Y = Pos.Center ()
 };
 
+const int MascotHeight = 13;   // 11 rows of image + the frame's border
+
 FrameView left = new ()
 {
     Title = "menu",
     X = 0,
     Y = 0,
     Width = Dim.Percent (20),
-    Height = Dim.Fill ()
+    Height = Dim.Fill (MascotHeight)     // leave room for Usagi below
 };
+
+FrameView mascot = new ()
+{
+    Title = "♡",
+    X = 0,
+    Y = Pos.Bottom (left),
+    Width = Dim.Width (left),
+    Height = MascotHeight
+};
+mascot.Add (new ChafaView (Path.Combine (AppContext.BaseDirectory, "usagihappy.gif"))
+{
+    Width = Dim.Fill (),
+    Height = Dim.Fill (),
+    // chafa playground: uncomment to try, `chafa --help` lists everything
+    Options =
+    [
+        // Characters to draw with
+        // "--symbols=block",           // solid blocks only, chunky
+        // "--symbols=half",            // half blocks, soft and classic
+        "--symbols=sextant",            // 2x3 mosaic blocks, finer detail
+        // "--symbols=braille",         // braille dots, tiny and sparkly
+        // "--symbols=ascii",           // plain ASCII art
+        // "--symbols=all",             // everything chafa knows
+        // "--fill=block",              // characters used for gradients
+
+        // Dithering: only works together with a smaller palette (--colors=256 or less), no effect in full color
+        "--dither=bayer",          // regular pattern
+        //"--dither=diffusion",        // noisy, more natural
+        "--dither-grain=1x1",        // grain size in 1/8ths of a cell (1, 2, 4 or 8)
+        "--dither-intensity=0.5",
+        "--work=9",
+
+        // Colors
+        "--colors=240",
+        // "--colors=256",              // fewer colors: 256, 16, 8, 2
+        // "--colors=2",                // black and white
+        // "--color-space=din99d",      // perceptual color matching, often nicer
+        // "--color-extractor=median",     // light smoothing: stray pixels don't muddy a cell's color
+        // "--fg-only",                 // only color the characters, keep the panel background
+        // "--invert",
+
+        // Fit and quality
+        "--align=center",               // center her in the box
+        // "--stretch",                 // fill the box, ignore proportions
+        // "--font-ratio=1/2",          // width/height of your font's cells
+        // "--work=9",                  // 1-9, more CPU for a better picture
+        // "--preprocess=off",
+    ]
+});
 
 FrameView middle = new ()
 {
@@ -84,7 +135,7 @@ AnsiView preview = new ()
 };
 right.Add (preview);
 
-window.Add (left, middle, right);
+window.Add (left, mascot, middle, right);
 
 Q += PreviewPanel.Bind (rzeka, preview);
 
