@@ -1,0 +1,66 @@
+using System.Diagnostics;
+using System.Text;
+
+namespace Usagit;
+
+public sealed record ProcessResult (int ExitCode, byte[] StdOut, string StdErr)
+{
+    public bool Ok => ExitCode == 0;
+    public string Text => Encoding.UTF8.GetString (StdOut);
+}
+
+public static class ProcessRunner
+{
+    /// <summary>
+    ///     Runs a process and collects its output. stdout stays as bytes, since `git show rev:image.png` isn't text.
+    ///     Cancelling kills the process.
+    /// </summary>
+    public static async Task<ProcessResult> RunAsync (
+        string file,
+        IEnumerable<string> args,
+        byte[]? stdin = null,
+        CancellationToken ct = default)
+    {
+        ProcessStartInfo psi = new (file)
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            RedirectStandardInput = stdin is not null,
+            UseShellExecute = false
+        };
+        foreach (string a in args)
+        {
+            psi.ArgumentList.Add (a);
+        }
+
+        using Process proc = Process.Start (psi) ?? throw new InvalidOperationException ($"could not start {file}");
+        using var _ = ct.Register (() => { try { proc.Kill (true); } catch { } });
+
+        // Start reading before writing stdin, otherwise both sides can wait on full pipes forever
+        Task<byte[]> stdout = ReadAllAsync (proc.StandardOutput.BaseStream, ct);
+        Task<string> stderr = proc.StandardError.ReadToEndAsync (ct);
+
+        if (stdin is not null)
+        {
+            try
+            {
+                await proc.StandardInput.BaseStream.WriteAsync (stdin, ct);
+            }
+            catch (IOException)
+            {
+                // the process exited before reading everything (broken pipe)
+            }
+            proc.StandardInput.Close ();
+        }
+
+        await proc.WaitForExitAsync (ct);
+        return new ProcessResult (proc.ExitCode, await stdout, await stderr);
+    }
+
+    private static async Task<byte[]> ReadAllAsync (Stream stream, CancellationToken ct)
+    {
+        using MemoryStream ms = new ();
+        await stream.CopyToAsync (ms, ct);
+        return ms.ToArray ();
+    }
+}

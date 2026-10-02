@@ -1,4 +1,5 @@
 using Terminal.Gui.App;
+using Terminal.Gui.Input;
 using System.Collections.ObjectModel;
 using System.Reactive.Concurrency;
 using System.Reactive.Linq;
@@ -10,7 +11,7 @@ using Rzeka.Dev;
 #endif
 using IApplication app = Application.Create ();
 
-List<string> graphLines = RunGitGraph ().TrimEnd ('\n').Split ('\n').ToList ();
+List<string> graphLines = TerminalText.NormalizeEmoji (RunGitGraph ()).TrimEnd ('\n').Split ('\n').ToList ();
 app.Init ();
 
 var mainThread = new SynchronizationContextScheduler (new TuiMainThreadContext (app));
@@ -24,6 +25,7 @@ IRzeka rzeka = spring.Create ("usagit", mainThread);
 CollectibleDisposable Q = new ();
 
 using Window window = new () { Title = "° usagit °" };
+window.SetScheme (Theme.App);
 
 Label label = new ()
 {
@@ -65,7 +67,15 @@ ListView graphList = new ()
     Height = Dim.Fill ()
 };
 graphList.SetSource (new ObservableCollection<string> (graphLines));
-middle.Add (graphList);
+
+List<ChangedFile> commitFiles = [];
+ListView fileList = new ()
+{
+    Width = Dim.Fill (),
+    Height = Dim.Fill (),
+    Visible = false
+};
+middle.Add (graphList, fileList);
 
 AnsiView preview = new ()
 {
@@ -75,6 +85,10 @@ AnsiView preview = new ()
 right.Add (preview);
 
 window.Add (left, middle, right);
+
+Q += PreviewPanel.Bind (rzeka, preview);
+
+// ── Graph ───────────────────────────────────────────────────────────────────
 
 // Selection in the graph → CommitSelected
 Q += rzeka.Strand (
@@ -88,29 +102,122 @@ Q += rzeka.Strand (
         .Select (hash => new CommitSelected (hash!))
 );
 
-// CommitSelected → CommitInfoRequest
-Q += rzeka.Loom<CommitSelected, CommitInfoRequest> (
+// While the graph is showing, preview the selected commit's summary
+Q += rzeka.Loom<CommitSelected, CommitOpened, PreviewRequest> (
     graphList,
-    selected => selected.Select (s => new CommitInfoRequest (s.Hash))
+    (selected, opened) => selected
+        .CombineLatestMatter (opened)
+        .Where (t => t.Item2.Hash is null)
+        .Select (t => new PreviewRequest (new PreviewTarget.CommitSummary (t.Item1.Hash)))
 );
 
-// CommitInfoRequest → git show → CommitInfoResponse
-Q += rzeka.Shuttle<CommitInfoRequest, CommitInfoResponse> (
-    preview,
+// Enter on a commit → CommitOpenRequested
+Q += rzeka.Strand (
+    graphList,
+    Observable.FromEventPattern<CommandEventArgs> (
+            h => graphList.Accepting += h,
+            h => graphList.Accepting -= h)
+        .Do (e => e.EventArgs.Handled = true)
+        .Select (_ => graphList.SelectedItem is int i ? HashOf (graphLines[i]) : null)
+        .Where (hash => hash is not null)
+        .Select (hash => new CommitOpenRequested (hash!))
+);
+
+// The single writer of CommitOpened: open/close requests → which commit is open
+rzeka.Pluck (window, new CommitOpened (null));   // seed: start on the graph (must come before the writer)
+Q += rzeka.Loom<CommitOpenRequested, CommitCloseRequested, CommitOpened> (
+    middle,
+    (open, close) => Observable.Merge (
+        open.Select (o => new CommitOpened (o.Hash)),
+        close.Select (_ => new CommitOpened (null)))
+);
+
+// Back to the graph
+Q += rzeka.Weave<CommitOpened> (
+    graphList,
+    opened => opened
+        .Where (o => o.Hash is null)
+        .Subscribe (_ =>
+        {
+            fileList.Visible = false;
+            graphList.Visible = true;
+            middle.Title = "log";
+            graphList.SetFocus ();
+        })
+);
+
+// ── Files of the opened commit ──────────────────────────────────────────────
+
+// CommitOpened → CommitFilesRequest
+Q += rzeka.Loom<CommitOpened, CommitFilesRequest> (
+    fileList,
+    opened => opened
+        .Where (o => o.Hash is not null)
+        .Select (o => new CommitFilesRequest (o.Hash!))
+);
+
+// CommitFilesRequest → git diff-tree → CommitFilesResponse
+Q += rzeka.Shuttle<CommitFilesRequest, CommitFilesResponse> (
+    fileList,
     reqs => reqs
         .Select (req => Observable.FromAsync (async ct =>
         {
-            var (ok, text) = await RunAsync ("git", ["show", "--stat", "--format=fuller", "--color=always", req.Hash], ct);
-            return new CommitInfoResponse (req, ok, text);
+            ProcessResult r = await ProcessRunner.RunAsync (
+                "git", ["diff-tree", "--no-commit-id", "-r", "--root", "--name-status", "-z", req.Hash], ct: ct);
+            return new CommitFilesResponse (req, r.Ok, r.Ok ? ChangedFile.ParseDiffTree (req.Hash, r.Text) : []);
         }))
-        .Switch ()      // a newer request cancels the stale one → kills its process
+        .Switch ()
 );
 
-// CommitInfoResponse → preview panel
-Q += rzeka.Weave<CommitInfoResponse> (
-    preview,
-    responses => responses.Subscribe (r => preview.SetAnsi (r.Text))
+// Files loaded → show them in place of the graph, unless the user already went back
+Q += rzeka.Weave<CommitFilesResponse, CommitOpened> (
+    fileList,
+    (responses, opened) => responses
+        .WithLatestFromMatter (opened)
+        .Where (t => t.Item1.Request.Hash == t.Item2.Hash)
+        .Subscribe (t =>
+        {
+            commitFiles = t.Item1.Files;
+            fileList.SetSource (new ObservableCollection<string> (commitFiles.Select (f => f.Display)));
+            middle.Title = $"files · {t.Item1.Request.Hash} ({commitFiles.Count})";
+            graphList.Visible = false;
+            fileList.Visible = true;
+            fileList.SetFocus ();
+            fileList.SelectedItem = null;                                // make sure the next line raises ValueChanged
+            fileList.SelectedItem = commitFiles.Count > 0 ? 0 : null;
+        })
 );
+
+// Selection in the file list → CommitFileSelected
+Q += rzeka.Strand (
+    fileList,
+    Observable.FromEventPattern<ValueChangedEventArgs<int?>> (
+            h => fileList.ValueChanged += h,
+            h => fileList.ValueChanged -= h)
+        .Select (e => e.EventArgs.NewValue is int i && i < commitFiles.Count ? commitFiles[i] : null)
+        .Where (file => file is not null)
+        .Select (file => new CommitFileSelected (file!))
+);
+
+// CommitFileSelected → preview its diff
+Q += rzeka.Loom<CommitFileSelected, PreviewRequest> (
+    fileList,
+    selected => selected.Select (s =>
+        new PreviewRequest (new PreviewTarget.CommitFile (s.File.Hash, s.File.Path, s.File.OrigPath)))
+);
+
+// Esc or ← in the file list → CommitCloseRequested
+Q += rzeka.Strand (
+    fileList,
+    Observable.FromEventPattern<Key> (
+            h => fileList.KeyDown += h,
+            h => fileList.KeyDown -= h)
+        .Where (e => e.EventArgs == Key.Esc || e.EventArgs == Key.CursorLeft)
+        .Do (e => e.EventArgs.Handled = true)
+        .Select (_ => new CommitCloseRequested ())
+);
+
+// ── Start ───────────────────────────────────────────────────────────────────
 
 graphList.SetFocus ();        // otherwise the empty menu panel takes focus and eats the arrow keys
 graphList.SelectedItem = 0;   // after the spells are wired, so the first commit shows right away
@@ -126,28 +233,6 @@ static string? HashOf (string line)
 {
     Match m = Regex.Match (line, @"\b[0-9a-f]{7,40}\b");
     return m.Success ? m.Value : null;
-}
-
-static async Task<(bool Ok, string Text)> RunAsync (string file, string[] args, CancellationToken ct)
-{
-    ProcessStartInfo psi = new (file)
-    {
-        RedirectStandardOutput = true,
-        RedirectStandardError = true,
-        UseShellExecute = false
-    };
-    foreach (string a in args)
-    {
-        psi.ArgumentList.Add (a);
-    }
-
-    using Process proc = Process.Start (psi)!;
-    using var _ = ct.Register (() => { try { proc.Kill (true); } catch { } });
-
-    Task<string> stdout = proc.StandardOutput.ReadToEndAsync (ct);
-    Task<string> stderr = proc.StandardError.ReadToEndAsync (ct);
-    await proc.WaitForExitAsync (ct);
-    return proc.ExitCode == 0 ? (true, await stdout) : (false, await stderr);
 }
 
 static string RunGitGraph ()

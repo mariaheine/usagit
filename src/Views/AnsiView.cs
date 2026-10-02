@@ -39,14 +39,17 @@ public class AnsiView : View
         KeyBindings.Add (Key.End, Command.End);
     }
 
-    /// <summary>Replaces the content and scrolls back to the top.</summary>
-    public void SetAnsi (string ansi)
+    /// <summary>Replaces the content. Scrolls back to the top unless <paramref name="keepScroll"/> is set.</summary>
+    public void SetAnsi (string ansi, bool keepScroll = false)
     {
         Lines = AnsiParser.Parse (ansi);
 
         int width = Lines.Count == 0 ? 0 : Lines.Max (l => l.Sum (s => s.Text.GetColumns ()));
         SetContentSize (new Size (width, Lines.Count));
-        Viewport = Viewport with { Location = Point.Empty };
+        if (!keepScroll)
+        {
+            Viewport = Viewport with { Location = Point.Empty };
+        }
         SetNeedsDraw ();
     }
 

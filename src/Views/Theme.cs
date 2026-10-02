@@ -1,0 +1,39 @@
+using Terminal.Gui.Drawing;
+using Attribute = Terminal.Gui.Drawing.Attribute;
+using Color = Terminal.Gui.Drawing.Color;
+
+namespace Usagit;
+
+/// <summary>usagit's colors: one dark grey for the whole app, and diff tints mixed to sit on top of it.</summary>
+public static class Theme
+{
+    public static readonly Color Background = new (0x26, 0x26, 0x26);
+    public static readonly Color Foreground = new (0xd0, 0xd0, 0xd0);
+    public static readonly Color SelectionBackground = new (0x44, 0x44, 0x4c);
+    public static readonly Color SelectionForeground = new (0xff, 0xff, 0xff);
+
+    // Code colors in diffs; `delta --list-syntax-themes` shows the others
+    public const string SyntaxTheme = "Nord";
+
+    // delta line backgrounds: a soft green/red tint of Background, stronger for the changed words
+    public const string Added = "#2d3a2d";
+    public const string AddedEmph = "#3d5a3d";
+    public const string Removed = "#3d2b2b";
+    public const string RemovedEmph = "#5c3a3a";
+
+    /// <summary>Set on the window; every panel and list inside inherits it.</summary>
+    public static Scheme App => new (new Attribute (Foreground, Background))
+    {
+        Focus = new Attribute (SelectionForeground, SelectionBackground)
+    };
+
+    /// <summary>delta flags that swap its near-black line backgrounds for the tints above.</summary>
+    public static string[] DeltaStyleArgs =>
+    [
+        $"--plus-style=syntax {Added}",
+        $"--plus-emph-style=syntax {AddedEmph}",
+        $"--minus-style=normal {Removed}",
+        $"--minus-emph-style=normal {RemovedEmph}",
+        $"--syntax-theme={SyntaxTheme}"
+    ];
+}
