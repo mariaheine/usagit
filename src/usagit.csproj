@@ -7,10 +7,20 @@
     <AssemblyName>usagit</AssemblyName>
     <RootNamespace>Usagit</RootNamespace>
   </PropertyGroup>
+
   <ItemGroup>
+    <PackageReference Include="EternalGarden.Rzeka" Version="1.2.0" />
+    <PackageReference Include="System.Reactive" Version="7.0.0" />
     <PackageReference Include="Terminal.Gui" Version="2.5.0" />
   </ItemGroup>
+
+  <ItemGroup Condition="'$(Configuration)' != 'Release'">
+    <PackageReference Include="EternalGarden.Rzeka.Dev" Version="1.2.0" />
+  </ItemGroup>
+
   <ItemGroup>
-    <Using Include="Terminal.Gui" />
+    <Using Include="Rzeka" />
+    <Using Include="Terminal.Gui.ViewBase" />
+    <Using Include="Terminal.Gui.Views" />
   </ItemGroup>
 </Project>
