@@ -37,6 +37,12 @@ public class AnsiView : View
         KeyBindings.Add (Key.PageUp, Command.PageUp);
         KeyBindings.Add (Key.Home, Command.Start);
         KeyBindings.Add (Key.End, Command.End);
+
+        // Mouse wheel and touchpad (terminals send both as wheel events); works without focus
+        MouseBindings.Add (MouseFlags.WheeledDown, Command.ScrollDown);
+        MouseBindings.Add (MouseFlags.WheeledUp, Command.ScrollUp);
+        MouseBindings.Add (MouseFlags.WheeledRight, Command.ScrollRight);
+        MouseBindings.Add (MouseFlags.WheeledLeft, Command.ScrollLeft);
     }
 
     /// <summary>Replaces the content. Scrolls back to the top unless <paramref name="keepScroll"/> is set.</summary>

@@ -13,7 +13,13 @@ public static class Theme
     public static readonly Color SelectionForeground = new (0xff, 0xff, 0xff);
 
     // Code colors in diffs; `delta --list-syntax-themes` shows the others
-    public const string SyntaxTheme = "Nord";
+    public const string SyntaxTheme = "DarkNeon";
+
+    // delta's file names, the line under them and the hunk boxes (blue by default)
+    public const string Header = "#00ff41";      // matrix green
+    // public const string Header = "#39ff14";   // neon green, a bit more yellow
+    // public const string Header = "#0aff99";   // mint
+    // public const string Header = "#ff2a6d";   // hot pink
 
     // delta line backgrounds: a soft green/red tint of Background, stronger for the changed words
     public const string Added = "#2d3a2d";
@@ -34,6 +40,11 @@ public static class Theme
         $"--plus-emph-style=syntax {AddedEmph}",
         $"--minus-style=normal {Removed}",
         $"--minus-emph-style=normal {RemovedEmph}",
-        $"--syntax-theme={SyntaxTheme}"
+        $"--syntax-theme={SyntaxTheme}",
+        $"--file-style={Header}",
+        $"--file-decoration-style={Header} ul",
+        $"--hunk-header-decoration-style={Header} box",
+        $"--hunk-header-file-style={Header}",
+        $"--hunk-header-line-number-style={Header}"
     ];
 }
