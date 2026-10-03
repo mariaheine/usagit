@@ -24,6 +24,12 @@ public static class Theme
     // Commit hashes in the log and the preview's "commit …" line ("brightyellow" works for git too, but not for Sgr)
     public const string Hash = Header;
 
+    // Status letters in the status view: staged in green, unstaged and untracked in yellow
+    public const string StagedColor = "#5fd75f";
+    public const string UnstagedColor = "#ffd75f";      // warm yellow
+    // public const string UnstagedColor = "#ffff00";   // the bright yellow git-graph used for hashes
+    // public const string UnstagedColor = "#ff5f87";   // red, like `git status`
+
     /// <summary>"#00ff41" → the ANSI code that sets that text color, "\e[38;2;0;255;65m".</summary>
     public static string Sgr (string hex)
     {

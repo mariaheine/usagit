@@ -97,7 +97,7 @@ mascot.Add (new ChafaView (Path.Combine (AppContext.BaseDirectory, "usagihappy.g
 
 FrameView middle = new ()
 {
-    Title = "files",
+    Title = "status",
     X = Pos.Right (left),
     Y = 0,
     Width = Dim.Percent (30),
@@ -113,10 +113,26 @@ FrameView right = new ()
     Height = Dim.Fill ()
 };
 
-AnsiListView graphList = new ()
+AppView[] menuViews = [AppView.Status, AppView.Log];
+AnsiListView menu = new ()
 {
     Width = Dim.Fill (),
     Height = Dim.Fill ()
+};
+menu.SetAnsi (string.Join ('\n', menuViews.Select (v => $" {v.ToString ().ToLowerInvariant ()}")));
+left.Add (menu);
+
+StatusListView statusList = new ()
+{
+    Width = Dim.Fill (),
+    Height = Dim.Fill ()
+};
+
+AnsiListView graphList = new ()
+{
+    Width = Dim.Fill (),
+    Height = Dim.Fill (),
+    Visible = false
 };
 graphList.SetAnsi (graphAnsi);
 
@@ -127,7 +143,7 @@ ListView fileList = new ()
     Height = Dim.Fill (),
     Visible = false
 };
-middle.Add (graphList, fileList);
+middle.Add (statusList, graphList, fileList);
 
 AnsiView preview = new ()
 {
@@ -144,8 +160,80 @@ mascot.Border.GetOrCreateView ().Add (heart);
 window.Add (left, mascot, middle, right);
 
 Q += PreviewPanel.Bind (rzeka, preview);
-preview.ScrollFrom (graphList);   // Shift+arrows / Shift+PgUp/PgDn scroll the preview from the lists
+preview.ScrollFrom (statusList);  // Shift+arrows / Shift+PgUp/PgDn scroll the preview from the lists
+preview.ScrollFrom (graphList);
 preview.ScrollFrom (fileList);
+
+Q += StatusPanel.Bind (rzeka, statusList, app);
+
+// ── Menu and layout ─────────────────────────────────────────────────────────
+
+// Selection in the menu → ViewSelected (its only writer)
+Q += rzeka.Strand (
+    menu,
+    Observable.FromEventPattern<ValueChangedEventArgs<int?>> (
+            h => menu.ValueChanged += h,
+            h => menu.ValueChanged -= h)
+        .Where (e => e.EventArgs.NewValue is int)
+        .Select (e => new ViewSelected (menuViews[e.EventArgs.NewValue!.Value]))
+);
+
+// Which list the middle panel shows: the status, the graph, or an opened commit's files
+string filesTitle = "files";
+string? filesHash = null;
+Q += rzeka.Weave<ViewSelected, CommitOpened> (
+    middle,
+    (views, opened) => views
+        .CombineLatestMatter (opened)
+        .Subscribe (t =>
+        {
+            AppView view = t.Item1.View;
+            string? hash = t.Item2.Hash;
+
+            statusList.Visible = view == AppView.Status;
+            graphList.Visible = view == AppView.Log && hash is null;
+            fileList.Visible = view == AppView.Log && hash is not null;
+
+            if (fileList.Visible && filesHash != hash)
+            {
+                // A newly opened commit: its files are still loading, don't show the previous commit's
+                filesHash = hash;
+                commitFiles = [];
+                fileList.SetSource (new ObservableCollection<string> ());
+                filesTitle = $"files · {hash}";
+            }
+
+            middle.Title = view == AppView.Status ? "status" : hash is null ? "log" : filesTitle;
+        })
+);
+
+// Moving between the panels: Enter or → from the menu into the list, ← or Esc from the list back to the menu
+View VisibleList () => statusList.Visible ? statusList : graphList.Visible ? graphList : fileList;
+
+menu.Accepting += (_, e) =>
+{
+    e.Handled = true;
+    VisibleList ().SetFocus ();
+};
+menu.KeyDown += (_, key) =>
+{
+    if (key == Key.CursorRight)
+    {
+        key.Handled = true;
+        VisibleList ().SetFocus ();
+    }
+};
+foreach (View list in new View[] { statusList, graphList })
+{
+    list.KeyDown += (_, key) =>
+    {
+        if (key == Key.CursorLeft || key == Key.Esc)
+        {
+            key.Handled = true;
+            menu.SetFocus ();
+        }
+    };
+}
 
 // ── Graph ───────────────────────────────────────────────────────────────────
 
@@ -162,11 +250,11 @@ Q += rzeka.Strand (
 );
 
 // While the graph is showing, preview the selected commit's summary
-Q += rzeka.Loom<CommitSelected, CommitOpened, PreviewRequest> (
+Q += rzeka.Loom<CommitSelected, CommitOpened, ViewSelected, PreviewRequest> (
     graphList,
-    (selected, opened) => selected
-        .CombineLatestMatter (opened)
-        .Where (t => t.Item2.Hash is null)
+    (selected, opened, views) => selected
+        .CombineLatestMatter (opened, views)
+        .Where (t => t.Item2.Hash is null && t.Item3.View == AppView.Log)
         .Select (t => new PreviewRequest (new PreviewTarget.CommitSummary (t.Item1.Hash)))
 );
 
@@ -191,18 +279,12 @@ Q += rzeka.Loom<CommitOpenRequested, CommitCloseRequested, CommitOpened> (
         close.Select (_ => new CommitOpened (null)))
 );
 
-// Back to the graph
+// Back to the graph (the layout Weave above swaps the lists)
 Q += rzeka.Weave<CommitOpened> (
     graphList,
     opened => opened
         .Where (o => o.Hash is null)
-        .Subscribe (_ =>
-        {
-            fileList.Visible = false;
-            graphList.Visible = true;
-            middle.Title = "log";
-            graphList.SetFocus ();
-        })
+        .Subscribe (_ => graphList.SetFocus ())
 );
 
 // ── Files of the opened commit ──────────────────────────────────────────────
@@ -237,10 +319,10 @@ Q += rzeka.Weave<CommitFilesResponse, CommitOpened> (
         .Subscribe (t =>
         {
             commitFiles = t.Item1.Files;
+            filesHash = t.Item1.Request.Hash;
+            filesTitle = $"files · {filesHash} ({commitFiles.Count})";
             fileList.SetSource (new ObservableCollection<string> (commitFiles.Select (f => f.Display)));
-            middle.Title = $"files · {t.Item1.Request.Hash} ({commitFiles.Count})";
-            graphList.Visible = false;
-            fileList.Visible = true;
+            middle.Title = filesTitle;
             fileList.SetFocus ();
             fileList.SelectedItem = null;                                // make sure the next line raises ValueChanged
             fileList.SelectedItem = commitFiles.Count > 0 ? 0 : null;
@@ -258,11 +340,14 @@ Q += rzeka.Strand (
         .Select (file => new CommitFileSelected (file!))
 );
 
-// CommitFileSelected → preview its diff
-Q += rzeka.Loom<CommitFileSelected, PreviewRequest> (
+// CommitFileSelected → preview its diff (only for the open commit, while the log view is showing)
+Q += rzeka.Loom<CommitFileSelected, CommitOpened, ViewSelected, PreviewRequest> (
     fileList,
-    selected => selected.Select (s =>
-        new PreviewRequest (new PreviewTarget.CommitFile (s.File.Hash, s.File.Path, s.File.OrigPath)))
+    (selected, opened, views) => selected
+        .CombineLatestMatter (opened, views)
+        .Where (t => t.Item3.View == AppView.Log && t.Item2.Hash == t.Item1.File.Hash)
+        .Select (t => new PreviewRequest (
+            new PreviewTarget.CommitFile (t.Item1.File.Hash, t.Item1.File.Path, t.Item1.File.OrigPath)))
 );
 
 // Esc or ← in the file list → CommitCloseRequested
@@ -278,8 +363,9 @@ Q += rzeka.Strand (
 
 // ── Start ───────────────────────────────────────────────────────────────────
 
-graphList.SetFocus ();        // otherwise the empty menu panel takes focus and eats the arrow keys
-graphList.SelectedItem = 0;   // after the spells are wired, so the first commit shows right away
+menu.SelectedItem = 0;        // start in the status view (after the spells are wired, so it loads right away)
+graphList.SelectedItem = 0;   // so the log has a commit ready when you switch to it
+statusList.SetFocus ();
 app.Run (window);
 
 Q.Dispose ();

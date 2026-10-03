@@ -9,6 +9,11 @@ public static class PreviewRenderer
 {
     public static async Task<string> RenderAsync (PreviewTarget target, int width, int height, CancellationToken ct)
     {
+        if (target is PreviewTarget.Message message)
+        {
+            return message.Text;
+        }
+
         if (target is PreviewTarget.CommitSummary summary)
         {
             // Same color as the hashes in the log
@@ -33,6 +38,7 @@ public static class PreviewRenderer
         PreviewTarget.CommitFile { OrigPath: { } orig } c => ["show", "--format=", "-M", c.Hash, "--", orig, c.Path],
         PreviewTarget.CommitFile c => ["show", "--format=", c.Hash, "--", c.Path],
         PreviewTarget.Unstaged u => ["diff", "--", u.Path],
+        PreviewTarget.Staged { OrigPath: { } orig } s => ["diff", "--cached", "-M", "--", orig, s.Path],
         PreviewTarget.Staged s => ["diff", "--cached", "--", s.Path],
         PreviewTarget.Untracked n => ["diff", "--no-index", "--", "/dev/null", n.Path],
         _ => throw new UnreachableException ($"no diff for {target}")
