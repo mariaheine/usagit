@@ -71,16 +71,31 @@ public class AnsiView : View
                 break;
             }
 
+            Attribute rowBase = RowBase (index, normal);
+
             // Content coordinates: the view clips to the viewport and handles horizontal scrolling
             Move (-Viewport.X, row);
+            int columns = 0;
             foreach (AnsiSpan span in Lines[index])
             {
-                SetAttribute (ToAttribute (span.Attr, normal));
+                SetAttribute (ToAttribute (span.Attr, rowBase));
                 AddStr (span.Text);
+                columns += span.Text.GetColumns ();
+            }
+
+            // Paint the rest of the row, so a highlighted row spans the full width
+            int rest = Viewport.X + Viewport.Width - columns;
+            if (rest > 0)
+            {
+                SetAttribute (rowBase);
+                AddStr (new string (' ', rest));
             }
         }
         return true;
     }
+
+    /// <summary>The colors a row falls back to where its text has none. Subclasses use it to highlight rows.</summary>
+    protected virtual Attribute RowBase (int index, Attribute normal) => normal;
 
     private static Attribute ToAttribute (AnsiAttr a, Attribute normal)
     {

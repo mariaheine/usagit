@@ -21,6 +21,16 @@ public static class Theme
     // public const string Header = "#0aff99";   // mint
     // public const string Header = "#ff2a6d";   // hot pink
 
+    // Commit hashes in the log and the preview's "commit …" line ("brightyellow" works for git too, but not for Sgr)
+    public const string Hash = Header;
+
+    /// <summary>"#00ff41" → the ANSI code that sets that text color, "\e[38;2;0;255;65m".</summary>
+    public static string Sgr (string hex)
+    {
+        Color c = new (hex);
+        return $"\x1b[38;2;{c.R};{c.G};{c.B}m";
+    }
+
     // delta line backgrounds: a soft green/red tint of Background, stronger for the changed words
     public const string Added = "#2d3a2d";
     public const string AddedEmph = "#3d5a3d";

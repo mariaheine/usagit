@@ -11,7 +11,8 @@ using Rzeka.Dev;
 #endif
 using IApplication app = Application.Create ();
 
-List<string> graphLines = TerminalText.NormalizeEmoji (RunGitGraph ()).TrimEnd ('\n').Split ('\n').ToList ();
+string graphAnsi = RecolorHashes (RunGitGraph ().TrimEnd ('\n'));
+List<string> graphLines = AnsiParser.Strip (graphAnsi).Split ('\n').ToList ();   // plain text, for finding the hashes
 app.Init ();
 
 var mainThread = new SynchronizationContextScheduler (new TuiMainThreadContext (app));
@@ -112,12 +113,12 @@ FrameView right = new ()
     Height = Dim.Fill ()
 };
 
-ListView graphList = new ()
+AnsiListView graphList = new ()
 {
     Width = Dim.Fill (),
     Height = Dim.Fill ()
 };
-graphList.SetSource (new ObservableCollection<string> (graphLines));
+graphList.SetAnsi (graphAnsi);
 
 List<ChangedFile> commitFiles = [];
 ListView fileList = new ()
@@ -291,6 +292,11 @@ static string? HashOf (string line)
     return m.Success ? m.Value : null;
 }
 
+// git-graph always draws hashes in bright yellow (38;5;11) and has no option for it. Only the code right before
+// a hash is swapped, since branch lines can be bright yellow too.
+static string RecolorHashes (string graph) =>
+    Regex.Replace (graph, @"\x1b\[38;5;11m(?=[0-9a-f]{7,40}\x1b\[0m)", Theme.Sgr (Theme.Hash));
+
 static string RunGitGraph ()
 {
     ProcessStartInfo psi = new ("git-graph")
@@ -299,7 +305,7 @@ static string RunGitGraph ()
         RedirectStandardError = true,
         UseShellExecute = false
     };
-    foreach (string arg in new[] { "--no-color", "--style", "round", "--wrap", "none", "--format", "%h %s" })
+    foreach (string arg in new[] { "--color", "always", "--style", "double", "--wrap", "none", "--format", "%h %s" })
     {
         psi.ArgumentList.Add (arg);
     }

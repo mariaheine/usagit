@@ -11,8 +11,11 @@ public static class PreviewRenderer
     {
         if (target is PreviewTarget.CommitSummary summary)
         {
+            // Same color as the hashes in the log
             ProcessResult r = await ProcessRunner.RunAsync (
-                "git", ["show", "--stat", "--format=fuller", "--color=always", summary.Hash], ct: ct);
+                "git",
+                ["-c", $"color.diff.commit={Theme.Hash}", "show", "--stat", "--format=fuller", "--color=always", summary.Hash],
+                ct: ct);
             return r.Ok ? r.Text : r.StdErr;
         }
 
