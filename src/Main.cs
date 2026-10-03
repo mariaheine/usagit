@@ -11,7 +11,7 @@ using Rzeka.Dev;
 #endif
 using IApplication app = Application.Create ();
 
-string graphAnsi = RecolorHashes (RunGitGraph ().TrimEnd ('\n'));
+string graphAnsi = ColorGraph (RunGitGraph ().TrimEnd ('\n'));
 List<string> graphLines = AnsiParser.Strip (graphAnsi).Split ('\n').ToList ();   // plain text, for finding the hashes
 List<CommitOption> commitOptions = CommitOption.Load ();                          // your c… aliases from git config
 app.Init ();
@@ -37,6 +37,7 @@ Label label = new ()
 };
 
 const int MascotHeight = 13;   // 11 rows of image + the frame's border
+const int HintHeight = 1;      // the shortcut hint bar at the bottom
 
 FrameView left = new ()
 {
@@ -44,7 +45,7 @@ FrameView left = new ()
     X = 0,
     Y = 0,
     Width = Dim.Percent (20),
-    Height = Dim.Fill (MascotHeight)     // leave room for Usagi below
+    Height = Dim.Fill (MascotHeight + HintHeight)     // leave room for Usagi and the hint bar below
 };
 
 FrameView mascot = new ()
@@ -102,7 +103,7 @@ FrameView middle = new ()
     X = Pos.Right (left),
     Y = 0,
     Width = Dim.Percent (30),
-    Height = Dim.Fill ()
+    Height = Dim.Fill (HintHeight)
 };
 
 FrameView right = new ()
@@ -111,7 +112,7 @@ FrameView right = new ()
     X = Pos.Right (middle),
     Y = 0,
     Width = Dim.Fill (),      // the remaining ~50%
-    Height = Dim.Fill ()
+    Height = Dim.Fill (HintHeight)
 };
 
 AppView[] menuViews = [AppView.Status, AppView.Commit, AppView.Log, AppView.Tags];
@@ -173,7 +174,19 @@ Label heart = new () { Text = mascot.Title, X = 2, Y = 0 };     // column 2 in "
 heart.SetScheme (Theme.Accent);
 mascot.Border.GetOrCreateView ().Add (heart);
 
-window.Add (left, mascot, middle, right);
+// The bottom line: the shortcuts for whichever panel has focus
+AnsiView hintBar = new ()
+{
+    X = 0,
+    Y = Pos.AnchorEnd (HintHeight),
+    Width = Dim.Fill (),
+    Height = HintHeight,
+    CanFocus = false
+};
+hintBar.VerticalScrollBar.VisibilityMode = ScrollBarVisibilityMode.None;
+hintBar.HorizontalScrollBar.VisibilityMode = ScrollBarVisibilityMode.None;
+
+window.Add (left, mascot, middle, right, hintBar);
 
 Q += PreviewPanel.Bind (rzeka, preview);
 preview.ScrollFrom (statusList);  // Shift+arrows / Shift+PgUp/PgDn scroll the preview from the lists
@@ -248,19 +261,40 @@ Q += rzeka.Weave<ViewSelected, CommitOpened> (
 );
 
 // Moving between the panels: Enter or → from the menu into the list, ← or Esc from the list back to the menu
-View VisibleList () => new View[] { statusList, commitList, graphList, tagList }.FirstOrDefault (v => v.Visible) ?? fileList;
+
+// The list of the view selected in the menu, not just whichever list is visible: the switch to a newly selected view
+// happens a moment later, and a quick ↓ → shouldn't land in the old view
+void FocusSelectedList ()
+{
+    AppView view = menuViews[menu.SelectedItem ?? 0];
+    View target = view switch
+    {
+        AppView.Status => statusList,
+        AppView.Commit => commitList,
+        AppView.Tags => tagList,
+        _ => fileList.Visible ? fileList : graphList
+    };
+    if (target.Visible)
+    {
+        target.SetFocus ();
+    }
+    else
+    {
+        pendingFocus = target;      // the layout Weave focuses it once it's shown
+    }
+}
 
 menu.Accepting += (_, e) =>
 {
     e.Handled = true;
-    VisibleList ().SetFocus ();
+    FocusSelectedList ();
 };
 menu.KeyDown += (_, key) =>
 {
     if (key == Key.CursorRight)
     {
         key.Handled = true;
-        VisibleList ().SetFocus ();
+        FocusSelectedList ();
     }
 };
 // c in the status view → the commit list, right after staging
@@ -412,6 +446,43 @@ Q += rzeka.Strand (
         .Select (_ => new CommitCloseRequested ())
 );
 
+// ── Shortcut hints and overview ─────────────────────────────────────────────
+
+Shortcuts.Area FocusedArea () =>
+    statusList.HasFocus ? Shortcuts.Area.Status
+    : commitList.HasFocus ? Shortcuts.Area.Commit
+    : graphList.HasFocus ? Shortcuts.Area.Log
+    : fileList.HasFocus ? Shortcuts.Area.Files
+    : tagList.HasFocus ? Shortcuts.Area.Tags
+    : preview.HasFocus ? Shortcuts.Area.Preview
+    : Shortcuts.Area.Menu;
+
+foreach (View view in new View[] { menu, statusList, commitList, graphList, fileList, tagList, preview })
+{
+    view.HasFocusChanged += (_, _) => hintBar.SetAnsi (Shortcuts.Hint (FocusedArea ()));
+}
+
+// Ctrl+D quits from anywhere, even from inside a dialog or a text field
+app.Keyboard.KeyDown += (_, key) =>
+{
+    if (key == Key.D.WithCtrl)
+    {
+        key.Handled = true;
+        app.RequestStop ();          // whatever is on top: a dialog, or the main window
+        app.RequestStop (window);    // and the main window behind a dialog
+    }
+};
+
+// ? or F1 anywhere → every shortcut at a glance
+window.KeyDown += (_, key) =>
+{
+    if (key == new Key ('?') || key == Key.F1)
+    {
+        key.Handled = true;
+        Shortcuts.ShowOverview (app);
+    }
+};
+
 // ── Jumping to a commit, tagging from the log ───────────────────────────────
 
 // Enter on a tag → close an opened commit (if any), then show the tagged commit in the graph
@@ -463,7 +534,7 @@ Q += rzeka.Shuttle<GraphRequest, GraphResponse> (
         .Select (req => Observable.FromAsync (async ct =>
         {
             ProcessResult r = await ProcessRunner.RunAsync ("git-graph", GraphArgs (), ct: ct);
-            return new GraphResponse (req, r.Ok, r.Ok ? RecolorHashes (r.Text.TrimEnd ('\n')) : $"git-graph failed:\n{r.StdErr}");
+            return new GraphResponse (req, r.Ok, r.Ok ? ColorGraph (r.Text.TrimEnd ('\n')) : $"git-graph failed:\n{r.StdErr}");
         }))
         .Switch ()
 );
@@ -500,6 +571,27 @@ static string? HashOf (string line)
     Match m = Regex.Match (line, @"\b[0-9a-f]{7,40}\b");
     return m.Success ? m.Value : null;
 }
+
+// Our own colors on top of git-graph's: neon green hashes, soft yellow branches, soft pink tags
+static string ColorGraph (string graph) => RecolorTags (RecolorBranches (RecolorHashes (graph)));
+
+// The (…) right after a hash lists the branches, each name colored by git-graph's model. HEAD -> and the main branches
+// (main/master/trunk, also as origin/main) keep their colors, every other branch gets the branch color. Only this group
+// is touched, so parentheses in a commit message stay as they are.
+static string RecolorBranches (string graph) =>
+    Regex.Replace (graph, @"(?<=[0-9a-f]{7,40}\x1b\[0m) \((?:[^()\n]*)\)", group =>
+        Regex.Replace (group.Value, @"\x1b\[[0-9;]*m([^\x1b]+)\x1b\[0m", name =>
+        {
+            string text = name.Groups[1].Value;
+            bool keep = text.StartsWith ("HEAD") || Regex.IsMatch (text, @"^(?:[^/]+/)?(main|master|trunk)$");
+            return keep ? name.Value : $"{Theme.Sgr (Theme.BranchColor)}{text}\x1b[0m";
+        }));
+
+// git-graph colors each tag name like its branch, e.g. [\e[38;5;12mtags/v1.0.0\e[0m, \e[38;5;12mtags/v1.1\e[0m].
+// The whole bracket, names and commas included, gets the one tag color instead.
+static string RecolorTags (string graph) =>
+    Regex.Replace (graph, @"\[(?:\x1b\[[0-9;]*m)?tags/.*?\]", m =>
+        $"{Theme.Sgr (Theme.TagColor)}{Regex.Replace (m.Value, @"\x1b\[[0-9;]*m", "")}\x1b[0m");
 
 // git-graph always draws hashes in bright yellow (38;5;11) and has no option for it. Only the code right before
 // a hash is swapped, since branch lines can be bright yellow too.
