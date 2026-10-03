@@ -462,6 +462,17 @@ foreach (View view in new View[] { menu, statusList, commitList, graphList, file
     view.HasFocusChanged += (_, _) => hintBar.SetAnsi (Shortcuts.Hint (FocusedArea ()));
 }
 
+// Ctrl+D quits from anywhere, even from inside a dialog or a text field
+app.Keyboard.KeyDown += (_, key) =>
+{
+    if (key == Key.D.WithCtrl)
+    {
+        key.Handled = true;
+        app.RequestStop ();          // whatever is on top: a dialog, or the main window
+        app.RequestStop (window);    // and the main window behind a dialog
+    }
+};
+
 // ? or F1 anywhere → every shortcut at a glance
 window.KeyDown += (_, key) =>
 {

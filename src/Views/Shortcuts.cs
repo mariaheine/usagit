@@ -25,7 +25,7 @@ public static class Shortcuts
     // Shown in the overview only
     private static readonly (string Key, string Does)[] Everywhere =
     [
-        ("F6", "next panel"), ("⇧↑↓ ⇧PgUp ⇧PgDn", "scroll the preview from a list"), ("? F1", "this overview")
+        ("F6", "next panel"), ("⇧↑↓ ⇧PgUp ⇧PgDn", "scroll the preview from a list"), ("? F1", "this overview"), ("Ctrl+D", "quit, from anywhere")
     ];
 
     private const string Reset = "\x1b[0m", Faint = "\x1b[2m", Bold = "\x1b[1m";
