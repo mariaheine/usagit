@@ -114,7 +114,7 @@ FrameView right = new ()
     Height = Dim.Fill ()
 };
 
-AppView[] menuViews = [AppView.Status, AppView.Commit, AppView.Log];
+AppView[] menuViews = [AppView.Status, AppView.Commit, AppView.Log, AppView.Tags];
 AnsiListView menu = new ()
 {
     Width = Dim.Fill (),
@@ -152,7 +152,14 @@ AnsiListView commitList = new ()
 };
 commitList.SetAnsi (string.Join ('\n', commitOptions.Select (o => o.Render ())));
 
-middle.Add (statusList, commitList, graphList, fileList);
+AnsiListView tagList = new ()
+{
+    Width = Dim.Fill (),
+    Height = Dim.Fill (),
+    Visible = false
+};
+
+middle.Add (statusList, commitList, graphList, fileList, tagList);
 
 AnsiView preview = new ()
 {
@@ -173,10 +180,12 @@ preview.ScrollFrom (statusList);  // Shift+arrows / Shift+PgUp/PgDn scroll the p
 preview.ScrollFrom (graphList);
 preview.ScrollFrom (fileList);
 preview.ScrollFrom (commitList);
+preview.ScrollFrom (tagList);
 
 Q += GitActions.Bind (rzeka, window, app);
 Q += StatusPanel.Bind (rzeka, statusList, app);
 Q += CommitPanel.Bind (rzeka, commitList, commitOptions, app);
+Q += TagPanel.Bind (rzeka, tagList, app);
 
 // ── Menu and layout ─────────────────────────────────────────────────────────
 
@@ -205,6 +214,7 @@ Q += rzeka.Weave<ViewSelected, CommitOpened> (
 
             statusList.Visible = view == AppView.Status;
             commitList.Visible = view == AppView.Commit;
+            tagList.Visible = view == AppView.Tags;
             graphList.Visible = view == AppView.Log && hash is null;
             fileList.Visible = view == AppView.Log && hash is not null;
 
@@ -224,6 +234,7 @@ Q += rzeka.Weave<ViewSelected, CommitOpened> (
             {
                 AppView.Status => "status",
                 AppView.Commit => "commit",
+                AppView.Tags => "tags",
                 _ => hash is null ? "log" : filesTitle
             };
 
@@ -237,7 +248,7 @@ Q += rzeka.Weave<ViewSelected, CommitOpened> (
 );
 
 // Moving between the panels: Enter or → from the menu into the list, ← or Esc from the list back to the menu
-View VisibleList () => new View[] { statusList, commitList, graphList }.FirstOrDefault (v => v.Visible) ?? fileList;
+View VisibleList () => new View[] { statusList, commitList, graphList, tagList }.FirstOrDefault (v => v.Visible) ?? fileList;
 
 menu.Accepting += (_, e) =>
 {
@@ -263,7 +274,7 @@ statusList.KeyDown += (_, key) =>
     }
 };
 
-foreach (View list in new View[] { statusList, commitList, graphList })
+foreach (View list in new View[] { statusList, commitList, graphList, tagList })
 {
     list.KeyDown += (_, key) =>
     {
@@ -401,6 +412,40 @@ Q += rzeka.Strand (
         .Select (_ => new CommitCloseRequested ())
 );
 
+// ── Jumping to a commit, tagging from the log ───────────────────────────────
+
+// Enter on a tag → close an opened commit (if any), then show the tagged commit in the graph
+Q += rzeka.Loom<CommitJumpRequested, CommitCloseRequested> (
+    graphList,
+    jumps => jumps.Select (_ => new CommitCloseRequested ())
+);
+Q += rzeka.Weave<CommitJumpRequested> (
+    graphList,
+    jumps => jumps.Subscribe (j =>
+    {
+        int row = graphLines.FindIndex (line => HashOf (line) is { } h && (h.StartsWith (j.Hash) || j.Hash.StartsWith (h)));
+        if (row >= 0)
+        {
+            graphList.SelectedItem = row;
+        }
+        pendingFocus = graphList;
+        menu.SelectedItem = Array.IndexOf (menuViews, AppView.Log);
+    })
+);
+
+// t on a commit in the graph → the new-tag dialog for that commit
+Q += rzeka.Strand (
+    graphList,
+    Observable.FromEventPattern<Key> (
+            h => graphList.KeyDown += h,
+            h => graphList.KeyDown -= h)
+        .Where (e => e.EventArgs == Key.T && graphList.SelectedItem is int i && HashOf (graphLines[i]) is not null)
+        .Do (e => e.EventArgs.Handled = true)
+        .Select (_ => TagPanel.NewTag (app, HashOf (graphLines[graphList.SelectedItem!.Value])!))
+        .Where (confirmed => confirmed is not null)
+        .Select (confirmed => confirmed!)
+);
+
 // ── Graph reload ────────────────────────────────────────────────────────────
 
 // A commit or amend went through → reload the graph
@@ -461,7 +506,8 @@ static string? HashOf (string line)
 static string RecolorHashes (string graph) =>
     Regex.Replace (graph, @"\x1b\[38;5;11m(?=[0-9a-f]{7,40}\x1b\[0m)", Theme.Sgr (Theme.Hash));
 
-static string[] GraphArgs () => ["--color", "always", "--style", "double", "--wrap", "none", "--format", "%h %s"];
+// %d adds the branch and tag names next to the commits
+static string[] GraphArgs () => ["--color", "always", "--style", "double", "--wrap", "none", "--format", "%h%d %s"];
 
 static string RunGitGraph ()
 {

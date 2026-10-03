@@ -32,6 +32,7 @@ public static class ProcessRunner
         {
             psi.ArgumentList.Add (a);
         }
+        GitEnvironment.Apply (psi);
 
         using Process proc = Process.Start (psi) ?? throw new InvalidOperationException ($"could not start {file}");
         // Cancelling can happen on the UI thread (a newer preview replaces this one), so the kill runs in the background.

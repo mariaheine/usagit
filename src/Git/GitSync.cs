@@ -9,7 +9,10 @@ namespace Usagit;
 /// </summary>
 public static class GitSync
 {
-    public static (int ExitCode, string Output, string Error) Run (params string[] args)
+    public static (int ExitCode, string Output, string Error) Run (params string[] args) => Run (TimeSpan.FromSeconds (10), args);
+
+    /// <summary>Like <see cref="Run(string[])"/>, but gives up after <paramref name="timeout"/> (exit code -1).</summary>
+    public static (int ExitCode, string Output, string Error) Run (TimeSpan timeout, params string[] args)
     {
         ProcessStartInfo psi = new ("git")
         {
@@ -21,12 +24,17 @@ public static class GitSync
         {
             psi.ArgumentList.Add (a);
         }
+        GitEnvironment.Apply (psi);
 
         using Process proc = Process.Start (psi)!;
-        Task<string> error = proc.StandardError.ReadToEndAsync ();    // read both at once, so neither pipe fills up
-        string output = proc.StandardOutput.ReadToEnd ();
-        proc.WaitForExit ();
-        return (proc.ExitCode, output, error.Result);
+        Task<string> output = proc.StandardOutput.ReadToEndAsync ();  // read both at once, so neither pipe fills up
+        Task<string> error = proc.StandardError.ReadToEndAsync ();
+        if (!proc.WaitForExit (timeout))
+        {
+            try { proc.Kill (); } catch { }
+            return (-1, "", $"git {string.Join (' ', args)} took longer than {timeout.TotalSeconds:0} s");
+        }
+        return (proc.ExitCode, output.Result, error.Result);
     }
 
     /// <summary>True when the index has changes to commit.</summary>
