@@ -99,26 +99,6 @@ public static class StatusPanel
             actions => actions.Select (GitCommandFor)
         );
 
-        // GitActionRequest → git → GitActionResponse. Concat, not Switch: actions run one after another, never cancelled
-        Q += rzeka.Shuttle<GitActionRequest, GitActionResponse> (
-            list,
-            reqs => reqs
-                .Select (req => Observable.FromAsync (async ct =>
-                {
-                    ProcessResult r = await ProcessRunner.RunAsync ("git", req.Args, ct: ct);
-                    return new GitActionResponse (req, r.Ok, r.StdErr);
-                }))
-                .Concat ()
-        );
-
-        // Failed actions → error dialog
-        Q += rzeka.Weave<GitActionResponse> (
-            list,
-            done => done
-                .Where (r => !r.WasSuccessful)
-                .Subscribe (r => MessageBox.ErrorQuery (app, $"git {r.Request.Description} failed", r.Error.Trim (), "OK"))
-        );
-
         return Q;
     }
 

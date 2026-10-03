@@ -6,6 +6,9 @@ public abstract record PreviewTarget
     /// <summary>Just a line of text, e.g. when there's no file to show.</summary>
     public sealed record Message (string Text) : PreviewTarget;
 
+    /// <summary>A tag: its commit, its message if annotated, and the commits since the previous tag.</summary>
+    public sealed record TagSummary (string Name) : PreviewTarget;
+
     /// <summary>Commit header and changed-file stats.</summary>
     public sealed record CommitSummary (string Hash) : PreviewTarget;
 
@@ -14,6 +17,9 @@ public abstract record PreviewTarget
 
     /// <summary>Work tree changes not yet staged.</summary>
     public sealed record Unstaged (string Path) : PreviewTarget;
+
+    /// <summary>Everything staged, i.e. what the next commit will contain.</summary>
+    public sealed record StagedAll : PreviewTarget;
 
     /// <summary>Changes staged in the index. OrigPath is set for staged renames.</summary>
     public sealed record Staged (string Path, string? OrigPath = null) : PreviewTarget;
