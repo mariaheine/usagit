@@ -13,6 +13,7 @@ using IApplication app = Application.Create ();
 
 string graphAnsi = RecolorHashes (RunGitGraph ().TrimEnd ('\n'));
 List<string> graphLines = AnsiParser.Strip (graphAnsi).Split ('\n').ToList ();   // plain text, for finding the hashes
+List<CommitOption> commitOptions = CommitOption.Load ();                          // your c… aliases from git config
 app.Init ();
 
 var mainThread = new SynchronizationContextScheduler (new TuiMainThreadContext (app));
@@ -113,7 +114,7 @@ FrameView right = new ()
     Height = Dim.Fill ()
 };
 
-AppView[] menuViews = [AppView.Status, AppView.Log];
+AppView[] menuViews = [AppView.Status, AppView.Commit, AppView.Log];
 AnsiListView menu = new ()
 {
     Width = Dim.Fill (),
@@ -143,7 +144,15 @@ ListView fileList = new ()
     Height = Dim.Fill (),
     Visible = false
 };
-middle.Add (statusList, graphList, fileList);
+AnsiListView commitList = new ()
+{
+    Width = Dim.Fill (),
+    Height = Dim.Fill (),
+    Visible = false
+};
+commitList.SetAnsi (string.Join ('\n', commitOptions.Select (o => o.Render ())));
+
+middle.Add (statusList, commitList, graphList, fileList);
 
 AnsiView preview = new ()
 {
@@ -163,8 +172,11 @@ Q += PreviewPanel.Bind (rzeka, preview);
 preview.ScrollFrom (statusList);  // Shift+arrows / Shift+PgUp/PgDn scroll the preview from the lists
 preview.ScrollFrom (graphList);
 preview.ScrollFrom (fileList);
+preview.ScrollFrom (commitList);
 
+Q += GitActions.Bind (rzeka, window, app);
 Q += StatusPanel.Bind (rzeka, statusList, app);
+Q += CommitPanel.Bind (rzeka, commitList, commitOptions, app);
 
 // ── Menu and layout ─────────────────────────────────────────────────────────
 
@@ -180,6 +192,7 @@ Q += rzeka.Strand (
 
 // Which list the middle panel shows: the status, the graph, or an opened commit's files
 string filesTitle = "files";
+View? pendingFocus = null;
 string? filesHash = null;
 Q += rzeka.Weave<ViewSelected, CommitOpened> (
     middle,
@@ -191,6 +204,7 @@ Q += rzeka.Weave<ViewSelected, CommitOpened> (
             string? hash = t.Item2.Hash;
 
             statusList.Visible = view == AppView.Status;
+            commitList.Visible = view == AppView.Commit;
             graphList.Visible = view == AppView.Log && hash is null;
             fileList.Visible = view == AppView.Log && hash is not null;
 
@@ -206,12 +220,24 @@ Q += rzeka.Weave<ViewSelected, CommitOpened> (
                 filesTitle = $"files · {hash}";
             }
 
-            middle.Title = view == AppView.Status ? "status" : hash is null ? "log" : filesTitle;
+            middle.Title = view switch
+            {
+                AppView.Status => "status",
+                AppView.Commit => "commit",
+                _ => hash is null ? "log" : filesTitle
+            };
+
+            // A shortcut (like c in the status view) asked to land in the new view's list
+            if (pendingFocus is { Visible: true })
+            {
+                pendingFocus.SetFocus ();
+                pendingFocus = null;
+            }
         })
 );
 
 // Moving between the panels: Enter or → from the menu into the list, ← or Esc from the list back to the menu
-View VisibleList () => statusList.Visible ? statusList : graphList.Visible ? graphList : fileList;
+View VisibleList () => new View[] { statusList, commitList, graphList }.FirstOrDefault (v => v.Visible) ?? fileList;
 
 menu.Accepting += (_, e) =>
 {
@@ -226,7 +252,18 @@ menu.KeyDown += (_, key) =>
         VisibleList ().SetFocus ();
     }
 };
-foreach (View list in new View[] { statusList, graphList })
+// c in the status view → the commit list, right after staging
+statusList.KeyDown += (_, key) =>
+{
+    if (key == Key.C)
+    {
+        key.Handled = true;
+        pendingFocus = commitList;
+        menu.SelectedItem = Array.IndexOf (menuViews, AppView.Commit);
+    }
+};
+
+foreach (View list in new View[] { statusList, commitList, graphList })
 {
     list.KeyDown += (_, key) =>
     {
@@ -364,10 +401,46 @@ Q += rzeka.Strand (
         .Select (_ => new CommitCloseRequested ())
 );
 
+// ── Graph reload ────────────────────────────────────────────────────────────
+
+// A commit or amend went through → reload the graph
+Q += rzeka.Loom<GitActionResponse, GraphRequest> (
+    graphList,
+    done => done
+        .Where (r => r.WasSuccessful && r.Request.ChangesHistory)
+        .Select (_ => new GraphRequest ())
+);
+
+// GraphRequest → git-graph → GraphResponse
+Q += rzeka.Shuttle<GraphRequest, GraphResponse> (
+    graphList,
+    reqs => reqs
+        .Select (req => Observable.FromAsync (async ct =>
+        {
+            ProcessResult r = await ProcessRunner.RunAsync ("git-graph", GraphArgs (), ct: ct);
+            return new GraphResponse (req, r.Ok, r.Ok ? RecolorHashes (r.Text.TrimEnd ('\n')) : $"git-graph failed:\n{r.StdErr}");
+        }))
+        .Switch ()
+);
+
+// GraphResponse → graph list, with the newest commit selected
+Q += rzeka.Weave<GraphResponse> (
+    graphList,
+    responses => responses.Subscribe (r =>
+    {
+        graphAnsi = r.Ansi;
+        graphLines = AnsiParser.Strip (graphAnsi).Split ('\n').ToList ();
+        graphList.SetAnsi (graphAnsi);
+        graphList.SelectedItem = null;
+        graphList.SelectedItem = 0;
+    })
+);
+
 // ── Start ───────────────────────────────────────────────────────────────────
 
 menu.SelectedItem = 0;        // start in the status view (after the spells are wired, so it loads right away)
 graphList.SelectedItem = 0;   // so the log has a commit ready when you switch to it
+commitList.SelectedItem = 0;
 statusList.SetFocus ();
 app.Run (window);
 
@@ -388,6 +461,8 @@ static string? HashOf (string line)
 static string RecolorHashes (string graph) =>
     Regex.Replace (graph, @"\x1b\[38;5;11m(?=[0-9a-f]{7,40}\x1b\[0m)", Theme.Sgr (Theme.Hash));
 
+static string[] GraphArgs () => ["--color", "always", "--style", "double", "--wrap", "none", "--format", "%h %s"];
+
 static string RunGitGraph ()
 {
     ProcessStartInfo psi = new ("git-graph")
@@ -396,7 +471,7 @@ static string RunGitGraph ()
         RedirectStandardError = true,
         UseShellExecute = false
     };
-    foreach (string arg in new[] { "--color", "always", "--style", "double", "--wrap", "none", "--format", "%h %s" })
+    foreach (string arg in GraphArgs ())
     {
         psi.ArgumentList.Add (arg);
     }

@@ -15,6 +15,9 @@ public abstract record PreviewTarget
     /// <summary>Work tree changes not yet staged.</summary>
     public sealed record Unstaged (string Path) : PreviewTarget;
 
+    /// <summary>Everything staged, i.e. what the next commit will contain.</summary>
+    public sealed record StagedAll : PreviewTarget;
+
     /// <summary>Changes staged in the index. OrigPath is set for staged renames.</summary>
     public sealed record Staged (string Path, string? OrigPath = null) : PreviewTarget;
 

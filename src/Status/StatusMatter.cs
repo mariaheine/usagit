@@ -1,6 +1,6 @@
 namespace Usagit;
 
-public enum AppView { Status, Log }
+public enum AppView { Status, Commit, Log }
 
 /// <summary>Which view the middle panel shows. Single writer: the menu.</summary>
 [HasState]
@@ -42,11 +42,12 @@ public sealed class StatusActionRequested (StatusAction action, StatusRow row) :
     public StatusRow Row { get; } = row;
 }
 
-/// <summary>Run a git command that changes the repo, e.g. `git add -- path`.</summary>
-public sealed class GitActionRequest (string description, string[] args) : Request
+/// <summary>Run a git command that changes the repo, e.g. `git add -- path`. ChangesHistory: commits, amends (the graph reloads).</summary>
+public sealed class GitActionRequest (string description, string[] args, bool changesHistory = false) : Request
 {
     public string Description { get; } = description;
     public string[] Args { get; } = args;
+    public bool ChangesHistory { get; } = changesHistory;
 }
 
 public sealed class GitActionResponse (GitActionRequest request, bool wasSuccessful, string error)

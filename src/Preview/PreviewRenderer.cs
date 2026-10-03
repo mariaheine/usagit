@@ -28,7 +28,9 @@ public static class PreviewRenderer
         ProcessResult diff = await ProcessRunner.RunAsync ("git", DiffArgs (target), ct: ct);
         if (diff.StdOut.Length == 0)
         {
-            return diff.StdErr.Length > 0 ? diff.StdErr : "(no changes)";
+            return diff.StdErr.Length > 0 ? diff.StdErr
+                : target is PreviewTarget.StagedAll ? "nothing staged yet: stage files in the status view with Space"
+                : "(no changes)";
         }
         return await DeltaAsync (diff.StdOut, width, ct);
     }
@@ -38,6 +40,7 @@ public static class PreviewRenderer
         PreviewTarget.CommitFile { OrigPath: { } orig } c => ["show", "--format=", "-M", c.Hash, "--", orig, c.Path],
         PreviewTarget.CommitFile c => ["show", "--format=", c.Hash, "--", c.Path],
         PreviewTarget.Unstaged u => ["diff", "--", u.Path],
+        PreviewTarget.StagedAll => ["diff", "--cached"],
         PreviewTarget.Staged { OrigPath: { } orig } s => ["diff", "--cached", "-M", "--", orig, s.Path],
         PreviewTarget.Staged s => ["diff", "--cached", "--", s.Path],
         PreviewTarget.Untracked n => ["diff", "--no-index", "--", "/dev/null", n.Path],
