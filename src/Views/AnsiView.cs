@@ -37,16 +37,25 @@ public class AnsiView : View
         KeyBindings.Add (Key.PageUp, Command.PageUp);
         KeyBindings.Add (Key.Home, Command.Start);
         KeyBindings.Add (Key.End, Command.End);
+
+        // Mouse wheel and touchpad (terminals send both as wheel events); works without focus
+        MouseBindings.Add (MouseFlags.WheeledDown, Command.ScrollDown);
+        MouseBindings.Add (MouseFlags.WheeledUp, Command.ScrollUp);
+        MouseBindings.Add (MouseFlags.WheeledRight, Command.ScrollRight);
+        MouseBindings.Add (MouseFlags.WheeledLeft, Command.ScrollLeft);
     }
 
-    /// <summary>Replaces the content and scrolls back to the top.</summary>
-    public void SetAnsi (string ansi)
+    /// <summary>Replaces the content. Scrolls back to the top unless <paramref name="keepScroll"/> is set.</summary>
+    public void SetAnsi (string ansi, bool keepScroll = false)
     {
         Lines = AnsiParser.Parse (ansi);
 
         int width = Lines.Count == 0 ? 0 : Lines.Max (l => l.Sum (s => s.Text.GetColumns ()));
         SetContentSize (new Size (width, Lines.Count));
-        Viewport = Viewport with { Location = Point.Empty };
+        if (!keepScroll)
+        {
+            Viewport = Viewport with { Location = Point.Empty };
+        }
         SetNeedsDraw ();
     }
 
@@ -62,16 +71,31 @@ public class AnsiView : View
                 break;
             }
 
+            Attribute rowBase = RowBase (index, normal);
+
             // Content coordinates: the view clips to the viewport and handles horizontal scrolling
             Move (-Viewport.X, row);
+            int columns = 0;
             foreach (AnsiSpan span in Lines[index])
             {
-                SetAttribute (ToAttribute (span.Attr, normal));
+                SetAttribute (ToAttribute (span.Attr, rowBase));
                 AddStr (span.Text);
+                columns += span.Text.GetColumns ();
+            }
+
+            // Paint the rest of the row, so a highlighted row spans the full width
+            int rest = Viewport.X + Viewport.Width - columns;
+            if (rest > 0)
+            {
+                SetAttribute (rowBase);
+                AddStr (new string (' ', rest));
             }
         }
         return true;
     }
+
+    /// <summary>The colors a row falls back to where its text has none. Subclasses use it to highlight rows.</summary>
+    protected virtual Attribute RowBase (int index, Attribute normal) => normal;
 
     private static Attribute ToAttribute (AnsiAttr a, Attribute normal)
     {

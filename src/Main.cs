@@ -1,4 +1,5 @@
 using Terminal.Gui.App;
+using Terminal.Gui.Input;
 using System.Collections.ObjectModel;
 using System.Reactive.Concurrency;
 using System.Reactive.Linq;
@@ -10,7 +11,8 @@ using Rzeka.Dev;
 #endif
 using IApplication app = Application.Create ();
 
-List<string> graphLines = RunGitGraph ().TrimEnd ('\n').Split ('\n').ToList ();
+string graphAnsi = RecolorHashes (RunGitGraph ().TrimEnd ('\n'));
+List<string> graphLines = AnsiParser.Strip (graphAnsi).Split ('\n').ToList ();   // plain text, for finding the hashes
 app.Init ();
 
 var mainThread = new SynchronizationContextScheduler (new TuiMainThreadContext (app));
@@ -24,6 +26,7 @@ IRzeka rzeka = spring.Create ("usagit", mainThread);
 CollectibleDisposable Q = new ();
 
 using Window window = new () { Title = "° usagit °" };
+window.SetScheme (Theme.App);
 
 Label label = new ()
 {
@@ -32,14 +35,65 @@ Label label = new ()
     Y = Pos.Center ()
 };
 
+const int MascotHeight = 13;   // 11 rows of image + the frame's border
+
 FrameView left = new ()
 {
     Title = "menu",
     X = 0,
     Y = 0,
     Width = Dim.Percent (20),
-    Height = Dim.Fill ()
+    Height = Dim.Fill (MascotHeight)     // leave room for Usagi below
 };
+
+FrameView mascot = new ()
+{
+    Title = "♥",
+    X = 0,
+    Y = Pos.Bottom (left),
+    Width = Dim.Width (left),
+    Height = MascotHeight
+};
+mascot.Add (new ChafaView (Path.Combine (AppContext.BaseDirectory, "usagihappy.gif"))
+{
+    Width = Dim.Fill (),
+    Height = Dim.Fill (),
+    // chafa playground: uncomment to try, `chafa --help` lists everything
+    Options =
+    [
+        // Characters to draw with
+        // "--symbols=block",           // solid blocks only, chunky
+        // "--symbols=half",            // half blocks, soft and classic
+        "--symbols=sextant",            // 2x3 mosaic blocks, finer detail
+        // "--symbols=braille",         // braille dots, tiny and sparkly
+        // "--symbols=ascii",           // plain ASCII art
+        // "--symbols=all",             // everything chafa knows
+        // "--fill=block",              // characters used for gradients
+
+        // Dithering: only works together with a smaller palette (--colors=256 or less), no effect in full color
+        "--dither=bayer",          // regular pattern
+        // "--dither=diffusion",        // noisy, more natural
+        "--dither-grain=1x1",        // grain size in 1/8ths of a cell (1, 2, 4 or 8)
+        "--dither-intensity=0.5",
+        "--work=9",
+
+        // Colors
+        "--colors=240",
+        // "--colors=256",              // fewer colors: 256, 16, 8, 2
+        // "--colors=2",                // black and white
+        // "--color-space=din99d",      // perceptual color matching, often nicer
+        // "--color-extractor=median",     // light smoothing: stray pixels don't muddy a cell's color
+        // "--fg-only",                 // only color the characters, keep the panel background
+        // "--invert",
+
+        // Fit and quality
+        "--align=center",               // center her in the box
+        // "--stretch",                 // fill the box, ignore proportions
+        // "--font-ratio=1/2",          // width/height of your font's cells
+        // "--work=9",                  // 1-9, more CPU for a better picture
+        // "--preprocess=off",
+    ]
+});
 
 FrameView middle = new ()
 {
@@ -59,13 +113,21 @@ FrameView right = new ()
     Height = Dim.Fill ()
 };
 
-ListView graphList = new ()
+AnsiListView graphList = new ()
 {
     Width = Dim.Fill (),
     Height = Dim.Fill ()
 };
-graphList.SetSource (new ObservableCollection<string> (graphLines));
-middle.Add (graphList);
+graphList.SetAnsi (graphAnsi);
+
+List<ChangedFile> commitFiles = [];
+ListView fileList = new ()
+{
+    Width = Dim.Fill (),
+    Height = Dim.Fill (),
+    Visible = false
+};
+middle.Add (graphList, fileList);
 
 AnsiView preview = new ()
 {
@@ -74,7 +136,16 @@ AnsiView preview = new ()
 };
 right.Add (preview);
 
-window.Add (left, middle, right);
+// A green heart drawn over the frame's title; the title and border lines share one color, so it needs its own label
+Label heart = new () { Text = mascot.Title, X = 2, Y = 0 };     // column 2 in "╭┤♥├"
+heart.SetScheme (Theme.Accent);
+mascot.Border.GetOrCreateView ().Add (heart);
+
+window.Add (left, mascot, middle, right);
+
+Q += PreviewPanel.Bind (rzeka, preview);
+
+// ── Graph ───────────────────────────────────────────────────────────────────
 
 // Selection in the graph → CommitSelected
 Q += rzeka.Strand (
@@ -88,29 +159,122 @@ Q += rzeka.Strand (
         .Select (hash => new CommitSelected (hash!))
 );
 
-// CommitSelected → CommitInfoRequest
-Q += rzeka.Loom<CommitSelected, CommitInfoRequest> (
+// While the graph is showing, preview the selected commit's summary
+Q += rzeka.Loom<CommitSelected, CommitOpened, PreviewRequest> (
     graphList,
-    selected => selected.Select (s => new CommitInfoRequest (s.Hash))
+    (selected, opened) => selected
+        .CombineLatestMatter (opened)
+        .Where (t => t.Item2.Hash is null)
+        .Select (t => new PreviewRequest (new PreviewTarget.CommitSummary (t.Item1.Hash)))
 );
 
-// CommitInfoRequest → git show → CommitInfoResponse
-Q += rzeka.Shuttle<CommitInfoRequest, CommitInfoResponse> (
-    preview,
+// Enter on a commit → CommitOpenRequested
+Q += rzeka.Strand (
+    graphList,
+    Observable.FromEventPattern<CommandEventArgs> (
+            h => graphList.Accepting += h,
+            h => graphList.Accepting -= h)
+        .Do (e => e.EventArgs.Handled = true)
+        .Select (_ => graphList.SelectedItem is int i ? HashOf (graphLines[i]) : null)
+        .Where (hash => hash is not null)
+        .Select (hash => new CommitOpenRequested (hash!))
+);
+
+// The single writer of CommitOpened: open/close requests → which commit is open
+rzeka.Pluck (window, new CommitOpened (null));   // seed: start on the graph (must come before the writer)
+Q += rzeka.Loom<CommitOpenRequested, CommitCloseRequested, CommitOpened> (
+    middle,
+    (open, close) => Observable.Merge (
+        open.Select (o => new CommitOpened (o.Hash)),
+        close.Select (_ => new CommitOpened (null)))
+);
+
+// Back to the graph
+Q += rzeka.Weave<CommitOpened> (
+    graphList,
+    opened => opened
+        .Where (o => o.Hash is null)
+        .Subscribe (_ =>
+        {
+            fileList.Visible = false;
+            graphList.Visible = true;
+            middle.Title = "log";
+            graphList.SetFocus ();
+        })
+);
+
+// ── Files of the opened commit ──────────────────────────────────────────────
+
+// CommitOpened → CommitFilesRequest
+Q += rzeka.Loom<CommitOpened, CommitFilesRequest> (
+    fileList,
+    opened => opened
+        .Where (o => o.Hash is not null)
+        .Select (o => new CommitFilesRequest (o.Hash!))
+);
+
+// CommitFilesRequest → git diff-tree → CommitFilesResponse
+Q += rzeka.Shuttle<CommitFilesRequest, CommitFilesResponse> (
+    fileList,
     reqs => reqs
         .Select (req => Observable.FromAsync (async ct =>
         {
-            var (ok, text) = await RunAsync ("git", ["show", "--stat", "--format=fuller", "--color=always", req.Hash], ct);
-            return new CommitInfoResponse (req, ok, text);
+            ProcessResult r = await ProcessRunner.RunAsync (
+                "git", ["diff-tree", "--no-commit-id", "-r", "--root", "--name-status", "-z", req.Hash], ct: ct);
+            return new CommitFilesResponse (req, r.Ok, r.Ok ? ChangedFile.ParseDiffTree (req.Hash, r.Text) : []);
         }))
-        .Switch ()      // a newer request cancels the stale one → kills its process
+        .Switch ()
 );
 
-// CommitInfoResponse → preview panel
-Q += rzeka.Weave<CommitInfoResponse> (
-    preview,
-    responses => responses.Subscribe (r => preview.SetAnsi (r.Text))
+// Files loaded → show them in place of the graph, unless the user already went back
+Q += rzeka.Weave<CommitFilesResponse, CommitOpened> (
+    fileList,
+    (responses, opened) => responses
+        .WithLatestFromMatter (opened)
+        .Where (t => t.Item1.Request.Hash == t.Item2.Hash)
+        .Subscribe (t =>
+        {
+            commitFiles = t.Item1.Files;
+            fileList.SetSource (new ObservableCollection<string> (commitFiles.Select (f => f.Display)));
+            middle.Title = $"files · {t.Item1.Request.Hash} ({commitFiles.Count})";
+            graphList.Visible = false;
+            fileList.Visible = true;
+            fileList.SetFocus ();
+            fileList.SelectedItem = null;                                // make sure the next line raises ValueChanged
+            fileList.SelectedItem = commitFiles.Count > 0 ? 0 : null;
+        })
 );
+
+// Selection in the file list → CommitFileSelected
+Q += rzeka.Strand (
+    fileList,
+    Observable.FromEventPattern<ValueChangedEventArgs<int?>> (
+            h => fileList.ValueChanged += h,
+            h => fileList.ValueChanged -= h)
+        .Select (e => e.EventArgs.NewValue is int i && i < commitFiles.Count ? commitFiles[i] : null)
+        .Where (file => file is not null)
+        .Select (file => new CommitFileSelected (file!))
+);
+
+// CommitFileSelected → preview its diff
+Q += rzeka.Loom<CommitFileSelected, PreviewRequest> (
+    fileList,
+    selected => selected.Select (s =>
+        new PreviewRequest (new PreviewTarget.CommitFile (s.File.Hash, s.File.Path, s.File.OrigPath)))
+);
+
+// Esc or ← in the file list → CommitCloseRequested
+Q += rzeka.Strand (
+    fileList,
+    Observable.FromEventPattern<Key> (
+            h => fileList.KeyDown += h,
+            h => fileList.KeyDown -= h)
+        .Where (e => e.EventArgs == Key.Esc || e.EventArgs == Key.CursorLeft)
+        .Do (e => e.EventArgs.Handled = true)
+        .Select (_ => new CommitCloseRequested ())
+);
+
+// ── Start ───────────────────────────────────────────────────────────────────
 
 graphList.SetFocus ();        // otherwise the empty menu panel takes focus and eats the arrow keys
 graphList.SelectedItem = 0;   // after the spells are wired, so the first commit shows right away
@@ -128,27 +292,10 @@ static string? HashOf (string line)
     return m.Success ? m.Value : null;
 }
 
-static async Task<(bool Ok, string Text)> RunAsync (string file, string[] args, CancellationToken ct)
-{
-    ProcessStartInfo psi = new (file)
-    {
-        RedirectStandardOutput = true,
-        RedirectStandardError = true,
-        UseShellExecute = false
-    };
-    foreach (string a in args)
-    {
-        psi.ArgumentList.Add (a);
-    }
-
-    using Process proc = Process.Start (psi)!;
-    using var _ = ct.Register (() => { try { proc.Kill (true); } catch { } });
-
-    Task<string> stdout = proc.StandardOutput.ReadToEndAsync (ct);
-    Task<string> stderr = proc.StandardError.ReadToEndAsync (ct);
-    await proc.WaitForExitAsync (ct);
-    return proc.ExitCode == 0 ? (true, await stdout) : (false, await stderr);
-}
+// git-graph always draws hashes in bright yellow (38;5;11) and has no option for it. Only the code right before
+// a hash is swapped, since branch lines can be bright yellow too.
+static string RecolorHashes (string graph) =>
+    Regex.Replace (graph, @"\x1b\[38;5;11m(?=[0-9a-f]{7,40}\x1b\[0m)", Theme.Sgr (Theme.Hash));
 
 static string RunGitGraph ()
 {
@@ -158,7 +305,7 @@ static string RunGitGraph ()
         RedirectStandardError = true,
         UseShellExecute = false
     };
-    foreach (string arg in new[] { "--no-color", "--style", "round", "--wrap", "none", "--format", "%h %s" })
+    foreach (string arg in new[] { "--color", "always", "--style", "double", "--wrap", "none", "--format", "%h %s" })
     {
         psi.ArgumentList.Add (arg);
     }

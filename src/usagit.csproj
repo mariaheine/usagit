@@ -19,6 +19,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="usagihappy.gif" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Using Include="Rzeka" />
     <Using Include="Terminal.Gui.ViewBase" />
     <Using Include="Terminal.Gui.Views" />

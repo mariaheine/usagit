@@ -25,6 +25,8 @@ public static class AnsiParser
 
     public static List<List<AnsiSpan>> Parse (string input)
     {
+        input = TerminalText.NormalizeEmoji (input);
+
         List<List<AnsiSpan>> lines = [];
         List<AnsiSpan> line = [];
         StringBuilder sb = new ();
