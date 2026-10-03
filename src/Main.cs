@@ -194,6 +194,9 @@ Q += rzeka.Weave<ViewSelected, CommitOpened> (
             graphList.Visible = view == AppView.Log && hash is null;
             fileList.Visible = view == AppView.Log && hash is not null;
 
+            // The graph gets half the width (the summary on the right is narrow); delta views keep the room for the diff
+            middle.Width = Dim.Percent (graphList.Visible ? 50 : 30);
+
             if (fileList.Visible && filesHash != hash)
             {
                 // A newly opened commit: its files are still loading, don't show the previous commit's
