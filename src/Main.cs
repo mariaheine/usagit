@@ -47,7 +47,7 @@ FrameView left = new ()
 
 FrameView mascot = new ()
 {
-    Title = "♡",
+    Title = "♥",
     X = 0,
     Y = Pos.Bottom (left),
     Width = Dim.Width (left),
@@ -71,7 +71,7 @@ mascot.Add (new ChafaView (Path.Combine (AppContext.BaseDirectory, "usagihappy.g
 
         // Dithering: only works together with a smaller palette (--colors=256 or less), no effect in full color
         "--dither=bayer",          // regular pattern
-        //"--dither=diffusion",        // noisy, more natural
+        // "--dither=diffusion",        // noisy, more natural
         "--dither-grain=1x1",        // grain size in 1/8ths of a cell (1, 2, 4 or 8)
         "--dither-intensity=0.5",
         "--work=9",
@@ -134,6 +134,11 @@ AnsiView preview = new ()
     Height = Dim.Fill ()
 };
 right.Add (preview);
+
+// A green heart drawn over the frame's title; the title and border lines share one color, so it needs its own label
+Label heart = new () { Text = mascot.Title, X = 2, Y = 0 };     // column 2 in "╭┤♥├"
+heart.SetScheme (Theme.Accent);
+mascot.Border.GetOrCreateView ().Add (heart);
 
 window.Add (left, mascot, middle, right);
 

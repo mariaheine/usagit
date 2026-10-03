@@ -33,6 +33,9 @@ public static class Theme
         Focus = new Attribute (SelectionForeground, SelectionBackground)
     };
 
+    /// <summary>The Header green on the app background, for small highlights like Usagi's heart.</summary>
+    public static Scheme Accent => new (new Attribute (new Color (Header), Background, TextStyle.Bold));
+
     /// <summary>delta flags that swap its near-black line backgrounds for the tints above.</summary>
     public static string[] DeltaStyleArgs =>
     [
