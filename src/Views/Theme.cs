@@ -24,6 +24,12 @@ public static class Theme
     // Commit hashes in the log and the preview's "commit …" line ("brightyellow" works for git too, but not for Sgr)
     public const string Hash = Header;
 
+    // Branch names in the log other than main/master/trunk: the same soft yellow as the unstaged letters
+    public const string BranchColor = UnstagedColor;
+
+    // Tag names in the log, e.g. [tags/v1.2.0]
+    public const string TagColor = "#ffafd7";      // soft pink
+
     // Status letters in the status view: staged in green, unstaged and untracked in yellow
     public const string StagedColor = "#5fd75f";
     public const string UnstagedColor = "#ffd75f";      // warm yellow
