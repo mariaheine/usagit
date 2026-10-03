@@ -45,6 +45,32 @@ public class AnsiView : View
         MouseBindings.Add (MouseFlags.WheeledLeft, Command.ScrollLeft);
     }
 
+    /// <summary>How many lines Shift+↑/↓ scroll, see <see cref="ScrollFrom"/>.</summary>
+    public int ShiftScrollStep { get; set; } = 5;
+
+    /// <summary>
+    ///     Lets <paramref name="source"/> scroll this view while keeping focus: Shift+↑/↓ by <see cref="ShiftScrollStep"/> lines,
+    ///     Shift+PgUp/PgDn by a page.
+    ///     Same keys as fzf's preview window.
+    /// </summary>
+    public void ScrollFrom (View source)
+    {
+        source.KeyDown += (_, key) =>
+        {
+            int? delta = key == Key.CursorDown.WithShift ? ShiftScrollStep
+                : key == Key.CursorUp.WithShift ? -ShiftScrollStep
+                : key == Key.PageDown.WithShift ? Viewport.Height
+                : key == Key.PageUp.WithShift ? -Viewport.Height
+                : null;
+
+            if (delta is int lines)
+            {
+                ScrollVertical (lines);
+                key.Handled = true;     // so the list doesn't also move
+            }
+        };
+    }
+
     /// <summary>Replaces the content. Scrolls back to the top unless <paramref name="keepScroll"/> is set.</summary>
     public void SetAnsi (string ansi, bool keepScroll = false)
     {

@@ -144,6 +144,8 @@ mascot.Border.GetOrCreateView ().Add (heart);
 window.Add (left, mascot, middle, right);
 
 Q += PreviewPanel.Bind (rzeka, preview);
+preview.ScrollFrom (graphList);   // Shift+arrows / Shift+PgUp/PgDn scroll the preview from the lists
+preview.ScrollFrom (fileList);
 
 // ── Graph ───────────────────────────────────────────────────────────────────
 
