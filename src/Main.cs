@@ -18,6 +18,17 @@ if (args.Contains ("--version"))
     return;
 }
 
+// usagit works on the whole repo: run every git command from its root, wherever usagit was started.
+// (git status reports paths from the root, but git add / git diff read them from the current folder.)
+string repoRoot = GitSync.Run ("rev-parse", "--show-toplevel").Output.Trim ();
+if (repoRoot.Length == 0)
+{
+    Console.Error.WriteLine ("usagit: not inside a git repository");
+    Environment.ExitCode = 1;
+    return;
+}
+Directory.SetCurrentDirectory (repoRoot);
+
 using IApplication app = Application.Create ();
 
 string graphAnsi = ColorGraph (RunGitGraph ().TrimEnd ('\n'));
