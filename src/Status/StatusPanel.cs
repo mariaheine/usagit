@@ -99,6 +99,24 @@ public static class StatusPanel
                 .Select (k => new StatusActionRequested (k.Action!.Value, k.Row!))
         );
 
+        // a / Shift+Space → stage everything, u → unstage everything (no matter where the cursor is)
+        Q += rzeka.Strand (
+            list,
+            Observable.FromEventPattern<Key> (h => list.KeyDown += h, h => list.KeyDown -= h)
+                .Select (e => e.EventArgs)
+                .Where (k => k == Key.A || k == Key.Space.WithShift || k == Key.U)
+                .Do (k => k.Handled = true)
+                .Select (k => new StatusAllRequested (stage: k != Key.U))
+        );
+
+        // StatusAllRequested → git add -A / git restore --staged (":/" = the whole repo, wherever usagit was started)
+        Q += rzeka.Loom<StatusAllRequested, GitActionRequest> (
+            list,
+            all => all.Select (a => a.Stage
+                ? new GitActionRequest ("stage all", ["add", "-A"])
+                : new GitActionRequest ("unstage all", ["restore", "--staged", "--", ":/"]))
+        );
+
         // s → the stash popup (this file, or everything) → StashConfirmed (StashPanel runs it)
         Q += rzeka.Strand (
             list,

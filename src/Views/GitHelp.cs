@@ -45,6 +45,8 @@ public static class GitHelp
             [
                 ("Space", "git add -- <file>", "stage an unstaged or untracked file"),
                 ("Space", "git restore --staged -- <file>", "unstage a staged file (the changes stay in the file)"),
+                ("a", "git add -A", "stage everything: changes, new files and deletions (also Shift+Space, where the terminal sends it)"),
+                ("u", "git restore --staged -- :/", "unstage everything; :/ means the whole repo"),
                 ("r", "git restore -- <file>", "throw away unstaged changes"),
                 ("r", "git clean -f -- <file>", "delete an untracked file"),
                 ("c", "(to the commit view)", null),
@@ -73,7 +75,12 @@ public static class GitHelp
             ],
             [
                 ("Enter", "git diff-tree -r --root --diff-merges=first-parent --name-status <commit>", "the commit's files; --root: also the first commit, first-parent: merges too"),
-                ("t", "git tag <name> <commit>", "tag the selected commit")
+                ("t", "git tag <name> <commit>", "tag the selected commit"),
+                ("h", "git switch --detach <commit>", "look at it: your files show that commit, no branch (detached HEAD)"),
+                ("h", "git switch -c <name> <commit>", "a new branch starting there"),
+                ("h", "git revert --no-edit <commit>", "a new commit undoing it (merges: -m 1); safe for pushed commits"),
+                ("h", "git revert --abort", "if the revert stops with conflicts and you choose Abort revert"),
+                ("h", "git reset --soft | --mixed | --hard <commit>", "move your branch there: changes kept staged / kept unstaged / ⚠ thrown away")
             ]),
 
         new (Shortcuts.Area.Files, "commit files",

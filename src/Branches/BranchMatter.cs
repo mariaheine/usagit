@@ -3,10 +3,13 @@ namespace Usagit;
 /// <summary>Load the branches for the branch list.</summary>
 public sealed class BranchesRequest : Request { }
 
-public sealed class BranchesResponse (BranchesRequest request, bool wasSuccessful, List<BranchEntry> branches)
+public sealed class BranchesResponse (BranchesRequest request, bool wasSuccessful, List<BranchEntry> branches, string? detachedAt = null)
     : Response<BranchesRequest> (request, wasSuccessful)
 {
     public List<BranchEntry> Branches { get; } = branches;
+
+    /// <summary>When HEAD isn't on a branch (after "look at it"): the commit it's at.</summary>
+    public string? DetachedAt { get; } = detachedAt;
 }
 
 /// <summary>The row under the cursor in the branch list: a branch, or null for the "+ new branch" row.</summary>

@@ -35,6 +35,12 @@ public enum StatusAction
     Restore
 }
 
+/// <summary>a (or Shift+Space, where the terminal tells it apart): stage everything; u: unstage everything.</summary>
+public sealed class StatusAllRequested (bool stage) : Matter
+{
+    public bool Stage { get; } = stage;
+}
+
 /// <summary>The user pressed an action key on a file row (already confirmed, where needed).</summary>
 public sealed class StatusActionRequested (StatusAction action, StatusRow row) : Matter
 {

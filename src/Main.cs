@@ -627,11 +627,11 @@ Q += rzeka.Weave<CommitJumpRequested> (
     })
 );
 
-// A commit, amend, reword or merge went through → show the new commit in the log
+// A commit, amend, reword, merge, revert, reset or detach went through → show where HEAD is now in the log
 Q += rzeka.Loom<GitActionResponse, CommitJumpRequested> (
     graphList,
     done => done
-        .Where (r => r.WasSuccessful && r.Request.Description is "commit" or "amend" or "reword" or "merge")
+        .Where (r => r.WasSuccessful && r.Request.Description is "commit" or "amend" or "reword" or "merge" or "detach" or "reset" or "revert")
         .Select (_ => new CommitJumpRequested (GitSync.Run ("rev-parse", "--short", "HEAD").Output.Trim ()))
 );
 
@@ -646,6 +646,37 @@ Q += rzeka.Strand (
         .Select (_ => GraphJunctions.OtherEnd (graphLines, graphList.SelectedItem!.Value))
         .Where (row => row is int r && HashOf (graphLines[r]) is not null)
         .Select (row => new CommitJumpRequested (HashOf (graphLines[row!.Value])!))
+);
+
+// h on a commit in the graph → the ways to move HEAD there (look at it, branch, revert, reset)
+Q += rzeka.Strand (
+    graphList,
+    Observable.FromEventPattern<Key> (
+            h => graphList.KeyDown += h,
+            h => graphList.KeyDown -= h)
+        .Where (e => e.EventArgs == Key.H && graphList.SelectedItem is int i && HashOf (graphLines[i]) is not null)
+        .Do (e => e.EventArgs.Handled = true)
+        .Select (_ => HeadDialog.Show (app, HashOf (graphLines[graphList.SelectedItem!.Value])!))
+        .Where (confirmed => confirmed is not null)
+        .Select (confirmed => confirmed!)
+);
+// A revert stopped with conflicts → offer to abort it (the conflicted files are in the status view)
+Q += rzeka.Loom<GitActionResponse, HeadConfirmed> (
+    graphList,
+    done => done
+        .Where (r => !r.WasSuccessful && r.Request.Description == "revert"
+                     && GitSync.Run ("rev-parse", "--quiet", "--verify", "REVERT_HEAD").ExitCode == 0)
+        .Select (_ => MessageBox.Query (app, "revert conflicts",
+            "The revert stopped with conflicts.\nResolve them (the files are in the status view, then commit),\nor abort to go back to how it was before.",
+            "Abort revert", "Keep and resolve") == 0
+            ? new HeadConfirmed ("revert --abort", [["revert", "--abort"]])
+            : null)
+        .Where (confirmed => confirmed is not null)
+        .Select (confirmed => confirmed!)
+);
+Q += rzeka.Loom<HeadConfirmed, GitActionRequest> (
+    graphList,
+    confirmed => confirmed.SelectMany (c => c.Commands.Select (args => new GitActionRequest (c.Description, args, changesHistory: true)))
 );
 
 // t on a commit in the graph → the new-tag dialog for that commit

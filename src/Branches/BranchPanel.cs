@@ -55,7 +55,10 @@ public static class BranchPanel
                     ProcessResult merged = await ProcessRunner.RunAsync (
                         "git", ["branch", "--merged", "HEAD", "--format=%(refname:short)"], ct: ct);
                     HashSet<string> mergedNames = [.. merged.Text.Split ('\n', StringSplitOptions.RemoveEmptyEntries)];
-                    return new BranchesResponse (req, refs.Ok, refs.Ok ? BranchEntry.Parse (refs.Text, mergedNames) : []);
+                    // symbolic-ref fails when HEAD points at a commit instead of a branch: a detached HEAD
+                    bool detached = !(await ProcessRunner.RunAsync ("git", ["symbolic-ref", "--quiet", "HEAD"], ct: ct)).Ok;
+                    string? detachedAt = detached ? (await ProcessRunner.RunAsync ("git", ["log", "-1", "--format=%h %s"], ct: ct)).Text.Trim () : null;
+                    return new BranchesResponse (req, refs.Ok, refs.Ok ? BranchEntry.Parse (refs.Text, mergedNames) : [], detachedAt);
                 }))
                 .Switch ()
         );
@@ -72,6 +75,15 @@ public static class BranchPanel
                 List<string> rows = [$" {Theme.Sgr (Theme.Header)}+ new branch from HEAD{Reset}"];
                 rowBranch = [null];
                 rowSelectable = [true];
+                if (r.DetachedAt is { } at)
+                {
+                    rows.Add ($" {Theme.Sgr (Theme.Header)}●{Reset} {Theme.Sgr (Theme.UnstagedColor)}HEAD detached at {TerminalText.NormalizeEmoji (at)}{Reset}");
+                    rowBranch.Add (null);
+                    rowSelectable.Add (false);
+                    rows.Add ($"   {Faint}you're on no branch: Enter on a branch takes you back{Reset}");
+                    rowBranch.Add (null);
+                    rowSelectable.Add (false);
+                }
                 AddGroup ("local", branches.Where (b => !b.IsRemote).ToList ());
                 AddGroup ("remote", branches.Where (b => b.IsRemote).ToList ());
 
