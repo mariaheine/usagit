@@ -9,16 +9,18 @@ namespace Usagit;
 /// </summary>
 public static class Shortcuts
 {
-    public enum Area { Menu, Status, Commit, Log, Files, Tags, Preview }
+    public enum Area { Menu, Status, Commit, Log, Files, Tags, Branches, Preview }
 
     private static readonly (Area Area, string Title, (string Key, string Does)[] Keys)[] Table =
     [
         (Area.Menu, "menu", [("↑↓", "choose view"), ("→ Enter", "into the list"), ("Esc", "quit")]),
         (Area.Status, "status", [("Space", "stage / unstage"), ("r", "restore / delete"), ("c", "commit"), ("⇧↑↓", "scroll diff"), ("← Esc", "menu")]),
         (Area.Commit, "commit", [("Enter", "commit / amend"), ("⇧↑↓", "scroll diff"), ("← Esc", "menu")]),
-        (Area.Log, "log", [("Enter", "open commit"), ("t", "tag commit"), ("⇧↑↓", "scroll summary"), ("← Esc", "menu")]),
+        (Area.Log, "log", [("Enter", "open commit / follow junction"), ("t", "tag commit"), ("⇧↑↓", "scroll summary"), ("← Esc", "menu")]),
         (Area.Files, "commit files", [("↑↓", "choose file"), ("⇧↑↓", "scroll diff"), ("← Esc", "back to log")]),
         (Area.Tags, "tags", [("Enter", "new tag / show in log"), ("p", "push"), ("d", "delete"), ("⇧↑↓", "scroll"), ("← Esc", "menu")]),
+        (Area.Branches, "branches", [("Enter", "switch"), ("n", "new"), ("R", "rename"), ("d", "delete"), ("m", "merge into current"),
+            ("p", "push"), ("f", "fetch"), ("c", "clean up merged"), ("g", "show in log"), ("← Esc", "menu")]),
         (Area.Preview, "preview", [("↑↓ PgUp PgDn", "scroll"), ("Home End", "top / bottom"), ("mouse wheel", "scroll")])
     ];
 
