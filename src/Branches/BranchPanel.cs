@@ -1,0 +1,378 @@
+using System.Reactive.Linq;
+using Terminal.Gui.App;
+using Terminal.Gui.Input;
+using Terminal.Gui.Text;
+
+namespace Usagit;
+
+/// <summary>
+///     The spells behind the branch view: list local and remote branches, preview what a branch has, and switch (Enter),
+///     create (n), rename (R), delete (d), merge into the current branch (m), push (p), fetch (f), clean up merged
+///     branches (c) and show a branch in the log (g).
+/// </summary>
+public static class BranchPanel
+{
+    private const string Reset = "\x1b[0m", Faint = "\x1b[2m";
+
+    public static IDisposable Bind (IRzeka rzeka, AnsiListView list, IApplication app)
+    {
+        CollectibleDisposable Q = new ();
+        List<BranchEntry> branches = [];
+        List<BranchEntry?> rowBranch = [];        // per row: its branch, null for the new-branch row and the headings
+        List<bool> rowSelectable = [];
+
+        list.IsSelectable = i => i < rowSelectable.Count && rowSelectable[i];
+        BranchEntry? BranchAt (int? row) => row is int i && i < rowBranch.Count ? rowBranch[i] : null;
+        bool OnNewRow () => list.SelectedItem == 0;
+        string Current () => branches.FirstOrDefault (b => b.IsCurrent)?.Name ?? "HEAD";
+
+        // ── Loading ─────────────────────────────────────────────────────────
+
+        // Entering the branch view, or any git action → reload
+        Q += rzeka.Loom<ViewSelected, BranchesRequest> (
+            list,
+            views => views
+                .Where (v => v.View == AppView.Branches)
+                .Select (_ => new BranchesRequest ())
+        );
+        Q += rzeka.Loom<GitActionResponse, BranchesRequest> (
+            list,
+            done => done.Select (_ => new BranchesRequest ())
+        );
+
+        // BranchesRequest → git for-each-ref + git branch --merged → BranchesResponse
+        Q += rzeka.Shuttle<BranchesRequest, BranchesResponse> (
+            list,
+            reqs => reqs
+                .Select (req => Observable.FromAsync (async ct =>
+                {
+                    ProcessResult refs = await ProcessRunner.RunAsync (
+                        "git", ["for-each-ref", "--sort=-committerdate", $"--format={BranchEntry.Format}", "refs/heads", "refs/remotes"], ct: ct);
+                    ProcessResult merged = await ProcessRunner.RunAsync (
+                        "git", ["branch", "--merged", "HEAD", "--format=%(refname:short)"], ct: ct);
+                    HashSet<string> mergedNames = [.. merged.Text.Split ('\n', StringSplitOptions.RemoveEmptyEntries)];
+                    return new BranchesResponse (req, refs.Ok, refs.Ok ? BranchEntry.Parse (refs.Text, mergedNames) : []);
+                }))
+                .Switch ()
+        );
+
+        // BranchesResponse → list; the cursor stays on the same branch if it's still there
+        Q += rzeka.Weave<BranchesResponse> (
+            list,
+            responses => responses.Subscribe (r =>
+            {
+                string? selectedName = BranchAt (list.SelectedItem)?.Name;
+                int keep = list.SelectedItem ?? 0;
+                branches = r.Branches;
+
+                List<string> rows = [$" {Theme.Sgr (Theme.Header)}+ new branch from HEAD{Reset}"];
+                rowBranch = [null];
+                rowSelectable = [true];
+                AddGroup ("local", branches.Where (b => !b.IsRemote).ToList ());
+                AddGroup ("remote", branches.Where (b => b.IsRemote).ToList ());
+
+                list.SetAnsi (string.Join ('\n', rows), keepScroll: true);
+                int sameBranch = selectedName is null ? -1 : rowBranch.FindIndex (b => b?.Name == selectedName);
+                list.SelectedItem = null;                                          // so the next line always raises ValueChanged
+                list.SelectedItem = sameBranch >= 0 ? sameBranch : list.NearestSelectable (keep);
+
+                void AddGroup (string title, List<BranchEntry> group)
+                {
+                    if (group.Count == 0)
+                    {
+                        return;
+                    }
+                    rows.Add ($" {Faint}{title}{Reset}");
+                    rowBranch.Add (null);
+                    rowSelectable.Add (false);
+
+                    int width = group.Max (b => b.Name.GetColumns ());
+                    foreach (BranchEntry b in group)
+                    {
+                        rows.Add (Render (b, width));
+                        rowBranch.Add (b);
+                        rowSelectable.Add (true);
+                    }
+                }
+            })
+        );
+
+        // ── Preview ─────────────────────────────────────────────────────────
+
+        // Cursor moves → BranchRowSelected
+        Q += rzeka.Strand (
+            list,
+            Observable.FromEventPattern<ValueChangedEventArgs<int?>> (
+                    h => list.ValueChanged += h,
+                    h => list.ValueChanged -= h)
+                .Where (e => e.EventArgs.NewValue is int)
+                .Select (e => new BranchRowSelected (BranchAt (e.EventArgs.NewValue)))
+        );
+
+        // While the branch view is showing: a branch → its summary, the new-branch row → what HEAD is
+        Q += rzeka.Loom<BranchRowSelected, ViewSelected, PreviewRequest> (
+            list,
+            (selected, views) => selected
+                .CombineLatestMatter (views)
+                .Where (t => t.Item2.View == AppView.Branches)
+                .Select (t => new PreviewRequest (t.Item1.Branch is { } b
+                    ? new PreviewTarget.BranchSummary (b.Name, b.IsCurrent, b.Upstream)
+                    : new PreviewTarget.CommitSummary ("HEAD")))
+        );
+
+        // ── Actions ─────────────────────────────────────────────────────────
+
+        IObservable<Key> keys = Observable
+            .FromEventPattern<Key> (h => list.KeyDown += h, h => list.KeyDown -= h)
+            .Select (e => e.EventArgs);
+        IObservable<CommandEventArgs> enter = Observable
+            .FromEventPattern<CommandEventArgs> (h => list.Accepting += h, h => list.Accepting -= h)
+            .Select (e => e.EventArgs)
+            .Do (e => e.Handled = true);
+
+        // g → show the branch's newest commit in the log
+        Q += rzeka.Strand (
+            list,
+            keys.Where (k => k == Key.G && BranchAt (list.SelectedItem) is not null)
+                .Do (k => k.Handled = true)
+                .Select (_ => new CommitJumpRequested (BranchAt (list.SelectedItem)!.Commit))
+        );
+
+        // Enter / n / R / d / m / p / f / c → a dialog or confirmation → BranchConfirmed
+        Key[] actionKeys = [Key.N, Key.R.WithShift, Key.D, Key.M, Key.P, Key.F, Key.C];
+        Q += rzeka.Strand (
+            list,
+            Observable.Merge (
+                    enter.Select (_ => Enter (app, OnNewRow (), BranchAt (list.SelectedItem), branches)),
+                    keys.Where (k => actionKeys.Contains (k))
+                        .Do (k => k.Handled = true)
+                        .Select (k => Action (app, k, OnNewRow (), BranchAt (list.SelectedItem), branches, Current ())))
+                .Where (confirmed => confirmed is not null)
+                .Select (confirmed => confirmed!)
+        );
+
+        // A merge stopped with conflicts → offer to abort it (the conflicted files are in the status view)
+        Q += rzeka.Loom<GitActionResponse, BranchConfirmed> (
+            list,
+            done => done
+                .Where (r => !r.WasSuccessful && r.Request.Description == "merge"
+                             && GitSync.Run ("rev-parse", "--quiet", "--verify", "MERGE_HEAD").ExitCode == 0)
+                .Select (_ => MessageBox.Query (app, "merge conflicts",
+                    "The merge stopped with conflicts.\nResolve them (the files are in the status view, then commit),\nor abort to go back to how it was before.",
+                    "Abort merge", "Keep and resolve") == 0
+                    ? new BranchConfirmed ("merge --abort", [["merge", "--abort"]])
+                    : null)
+                .Where (confirmed => confirmed is not null)
+                .Select (confirmed => confirmed!)
+        );
+
+        // BranchConfirmed → its git commands, in order
+        Q += rzeka.Loom<BranchConfirmed, GitActionRequest> (
+            list,
+            confirmed => confirmed.SelectMany (c => c.Commands.Select (args =>
+                new GitActionRequest (c.Description, args, c.ChangesHistory)))
+        );
+
+        return Q;
+    }
+
+    /// <summary>"● name   ↑2 ↓1  ✓ merged   3 days ago": current marker, name, upstream status, merged, date.</summary>
+    private static string Render (BranchEntry b, int width)
+    {
+        string marker = b.IsCurrent ? $"{Theme.Sgr (Theme.Header)}●{Reset}" : " ";
+        string name = $"{Theme.Sgr (b.IsMain ? Theme.MainBranchColor : Theme.BranchColor)}{b.Name}{Reset}{new string (' ', width - b.Name.GetColumns ())}";
+
+        List<string> status = [];
+        if (b.Ahead > 0)
+        {
+            status.Add ($"{Theme.Sgr (Theme.StagedColor)}↑{b.Ahead}{Reset}");
+        }
+        if (b.Behind > 0)
+        {
+            status.Add ($"{Theme.Sgr (Theme.UnstagedColor)}↓{b.Behind}{Reset}");
+        }
+        if (b.UpstreamGone)
+        {
+            status.Add ($"{Faint}upstream gone{Reset}");
+        }
+        if (b.Merged)
+        {
+            status.Add ($"{Faint}✓ merged{Reset}");
+        }
+
+        return $" {marker} {name}  {string.Join (" ", status)}{(status.Count > 0 ? "  " : "")}{Faint}{b.Date}{Reset}";
+    }
+
+    private static string? Remote ()
+    {
+        string[] remotes = GitSync.Run ("remote").Output.Split ('\n', StringSplitOptions.RemoveEmptyEntries);
+        return remotes.Contains ("origin") ? "origin" : remotes.FirstOrDefault ();
+    }
+
+    // Terminal.Gui makes the last button the default (Enter); risky actions keep the safe "No" last
+
+    /// <summary>Enter: new branch on the first row, switch to a local branch, or a tracking branch for a remote one.</summary>
+    private static BranchConfirmed? Enter (IApplication app, bool newRow, BranchEntry? branch, List<BranchEntry> all)
+    {
+        if (newRow)
+        {
+            return NewBranch (app, "HEAD");
+        }
+        if (branch is null)
+        {
+            return null;
+        }
+        if (branch.IsCurrent)
+        {
+            MessageBox.Query (app, "switch", $"You're already on {branch.Name}.", "OK");
+            return null;
+        }
+        if (!branch.IsRemote)
+        {
+            return new BranchConfirmed ("switch", [["switch", branch.Name]]);
+        }
+
+        // A remote branch: switch to the local one with the same name, or create it, tracking the remote
+        string local = branch.RemoteParts.Branch;
+        return all.Any (b => !b.IsRemote && b.Name == local)
+            ? new BranchConfirmed ("switch", [["switch", local]])
+            : new BranchConfirmed ("switch", [["switch", "--track", branch.Name]]);
+    }
+
+    private static BranchConfirmed? Action (IApplication app, Key key, bool newRow, BranchEntry? branch, List<BranchEntry> all, string current)
+    {
+        if (key == Key.F)
+        {
+            return new BranchConfirmed ("fetch", [["fetch", "--all", "--prune"]]);
+        }
+        if (key == Key.C)
+        {
+            return CleanUp (app, all, current);
+        }
+        if (key == Key.N)
+        {
+            return NewBranch (app, newRow || branch is null ? "HEAD" : branch.Name);
+        }
+        if (branch is null)
+        {
+            return null;
+        }
+
+        if (key == Key.R.WithShift)
+        {
+            if (branch.IsRemote)
+            {
+                MessageBox.Query (app, "rename", "Remote branches can't be renamed from here.", "OK");
+                return null;
+            }
+            (string Name, int Button)? renamed = BranchDialogs.AskName (app, $"rename {branch.Name}", $"New name for {branch.Name}:", branch.Name, "Rename");
+            return renamed is { } r ? new BranchConfirmed ("rename", [["branch", "-m", branch.Name, r.Name]]) : null;
+        }
+
+        if (key == Key.D)
+        {
+            return Delete (app, branch, current);
+        }
+
+        if (key == Key.M)
+        {
+            if (branch.IsCurrent)
+            {
+                MessageBox.Query (app, "merge", "That's the branch you're on. Select the branch to merge into it.", "OK");
+                return null;
+            }
+            string count = GitSync.Run ("rev-list", "--count", $"HEAD..{branch.Name}").Output.Trim ();
+            if (count == "0")
+            {
+                MessageBox.Query (app, "merge", $"Everything in {branch.Name} is already in {current}.", "OK");
+                return null;
+            }
+            // --no-edit: git would open an editor for the merge message, which can't work inside the TUI
+            return MessageBox.Query (app, "merge", $"Merge {branch.Name} into {current}?\n\n{(count == "1" ? "1 commit comes" : $"{count} commits come")} along.", "Merge", "No") == 0
+                ? new BranchConfirmed ("merge", [["merge", "--no-edit", branch.Name]])
+                : null;
+        }
+
+        if (key == Key.P)
+        {
+            if (branch.IsRemote)
+            {
+                MessageBox.Query (app, "push", "Select a local branch to push.", "OK");
+                return null;
+            }
+            if (Remote () is not { } remote)
+            {
+                MessageBox.Query (app, "push", "This repo has no remote to push to.", "OK");
+                return null;
+            }
+            string what = branch.Upstream is null ? $"Push {branch.Name} to {remote} and track it there?" : $"Push {branch.Name} to {branch.Upstream}?";
+            return MessageBox.Query (app, "push", what, "Push", "No") == 0
+                ? new BranchConfirmed ("push", [["push", "-u", remote, branch.Name]])
+                : null;
+        }
+
+        return null;
+    }
+
+    private static BranchConfirmed? NewBranch (IApplication app, string start)
+    {
+        string startLabel = GitSync.Run ("log", "-1", "--format=%h %s", start).Output.Trim ();
+        (string Name, int Button)? created = BranchDialogs.AskName (
+            app, $"new branch from {start}", $"Starts at {startLabel}", "", "Create only", "Create and switch");
+        if (created is not { } c)
+        {
+            return null;
+        }
+        return c.Button == 1
+            ? new BranchConfirmed ("new branch", [["switch", "-c", c.Name, start]])
+            : new BranchConfirmed ("new branch", [["branch", c.Name, start]]);
+    }
+
+    private static BranchConfirmed? Delete (IApplication app, BranchEntry branch, string current)
+    {
+        if (branch.IsCurrent)
+        {
+            MessageBox.Query (app, "delete", "You can't delete the branch you're on. Switch to another one first.", "OK");
+            return null;
+        }
+
+        if (branch.IsRemote)
+        {
+            (string remote, string name) = branch.RemoteParts;
+            return MessageBox.Query (app, "delete remote branch",
+                $"Delete {name} on {remote}?\n\nThis removes it for everyone using {remote}.", "Delete on " + remote, "No") == 0
+                ? new BranchConfirmed ("delete remote branch", [["push", remote, "--delete", name]])
+                : null;
+        }
+
+        if (branch.Merged)
+        {
+            return MessageBox.Query (app, "delete", $"Delete {branch.Name}?\n\nEverything in it is already in {current}.", "Delete", "No") == 0
+                ? new BranchConfirmed ("delete branch", [["branch", "-d", branch.Name]])
+                : null;
+        }
+
+        string count = GitSync.Run ("rev-list", "--count", $"HEAD..{branch.Name}").Output.Trim ();
+        return MessageBox.Query (app, "delete unmerged branch",
+            $"{branch.Name} isn't merged into {current}.\n{(count == "1" ? "Its 1 commit" : $"{count} of its commits")} would only be findable through the reflog.\n\nDelete it anyway?",
+            "Delete anyway", "No") == 0
+            ? new BranchConfirmed ("delete branch", [["branch", "-D", branch.Name]])
+            : null;
+    }
+
+    private static BranchConfirmed? CleanUp (IApplication app, List<BranchEntry> all, string current)
+    {
+        // Never offer main/master/trunk, even when they're behind the current branch
+        List<BranchEntry> merged = all.Where (b => b.Merged && !b.IsMain).ToList ();
+        if (merged.Count == 0)
+        {
+            MessageBox.Query (app, "clean up", $"No merged branches: every other branch has something {current} doesn't.", "OK");
+            return null;
+        }
+
+        List<string>? chosen = BranchDialogs.ChooseMerged (app, current, merged);
+        return chosen is { Count: > 0 }
+            ? new BranchConfirmed ("delete branches", chosen.Select (name => new[] { "branch", "-d", name }).ToList ())
+            : null;
+    }
+}

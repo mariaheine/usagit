@@ -12,8 +12,9 @@ namespace Usagit;
 /// </summary>
 public sealed class GraphJunctions
 {
-    // The graph part in front of the hash: box-drawing lines, commit dots and merge arrows
-    private static readonly Regex GraphPrefix = new (@"^([─-╿●○<> ]*?)\s*(?=[0-9a-f]{7,40}\b|$)");
+    // The graph drawing at the start of a line: box-drawing lines, commit dots and merge arrows (trailing spaces trimmed).
+    // Whatever follows doesn't matter: a hash, a junction label, or nothing
+    private static readonly Regex GraphPrefix = new (@"^[\u2500-\u257F●○<> ]*");
     // A horizontal run between two line ends. A ╬ with ═ on both sides is a crossing the line passes through, not an end
     private static readonly Regex Junction = new (@"[╔╠╚╦╩](?:[═<>]|╬(?=[═<>]))+[╗╝╣╩╦╬]");
     private static readonly Regex Decoration = new (@"[0-9a-f]{7,40} \(([^)]*)\)");
@@ -24,10 +25,14 @@ public sealed class GraphJunctions
     private readonly List<string> _remotes = [];
     private readonly Dictionary<string, string> _remoteByUrl = [];
 
-    private GraphJunctions (string[] plainLines)
+    private GraphJunctions (string[] plainLines, bool readRemotes = true)
     {
         _lines = plainLines;
-        _prefixes = plainLines.Select (l => GraphPrefix.Match (l).Groups[1].Value).ToArray ();
+        _prefixes = plainLines.Select (l => GraphPrefix.Match (l).Value.TrimEnd ()).ToArray ();
+        if (!readRemotes)
+        {
+            return;
+        }
 
         // "origin\thttps://github.com/you/repo.git (fetch)" → pull merges ("Merge branch 'main' of <url>") become origin/main
         foreach (string line in GitSync.Run ("remote", "-v").Output.Split ('\n', StringSplitOptions.RemoveEmptyEntries))
@@ -55,10 +60,107 @@ public sealed class GraphJunctions
             List<string> labels = graph.LabelsFor (row);
             if (labels.Count > 0)
             {
-                ansi[row] = $"{ansi[row].TrimEnd ()}  {string.Join ("\x1b[2m, \x1b[0m", labels)}";
+                // Start the label where the commit rows nearby start their text, so it lines up with them
+                string line = ansi[row].TrimEnd ();
+                int padding = Math.Max (2, graph.TextColumnNear (row) - graph._prefixes[row].Length);
+                ansi[row] = $"{line}{new string (' ', padding)}{string.Join (Separator, labels)}";
             }
         }
         return string.Join ('\n', ansi);
+    }
+
+    /// <summary>The column where the nearest commit row (below first, then above) starts its hash.</summary>
+    private int TextColumnNear (int row)
+    {
+        for (int distance = 1; distance < _lines.Length; distance++)
+        {
+            foreach (int i in new[] { row + distance, row - distance })
+            {
+                if (i >= 0 && i < _lines.Length && IsCommitRow (i))
+                {
+                    Match hash = Regex.Match (_lines[i], @"[0-9a-f]{7,40}\b");
+                    if (hash.Success)
+                    {
+                        return hash.Index;
+                    }
+                }
+            }
+        }
+        return _prefixes[row].Length + 2;
+    }
+
+    /// <summary>
+    ///     Where Enter on a junction row leads: the other end of the branch. A fork follows the new branch up to where it
+    ///     ends (the merge commit that took it back in, or its newest commit); a merge row follows the merged branch down
+    ///     to its first commit. Null when the row isn't a junction.
+    /// </summary>
+    public static int? OtherEnd (IReadOnlyList<string> plainLines, int row)
+    {
+        GraphJunctions graph = new (plainLines.ToArray (), readRemotes: false);
+        if (row < 0 || row >= plainLines.Count || graph.IsCommitRow (row))
+        {
+            return null;
+        }
+
+        Match m = Junction.Match (graph._prefixes[row]);
+        if (!m.Success)
+        {
+            return null;
+        }
+
+        int left = m.Index, right = m.Index + m.Length - 1;
+        string text = m.Value;
+        if (text.Contains ('<'))
+        {
+            return graph.BranchStart (row, right);
+        }
+        if (text.Contains ('>'))
+        {
+            return graph.BranchStart (row, left);
+        }
+        return graph.BranchEnd (row, GoesDown.Contains (text[^1]) ? left : right);
+    }
+
+    /// <summary>Follows a column up: the merge commit it ends in, or its topmost commit.</summary>
+    private int? BranchEnd (int row, int column)
+    {
+        int? top = null;
+        for (int i = row - 1; i >= 0; i--)
+        {
+            char c = Cell (i, column);
+            if (c is '●' or '○')
+            {
+                top = i;
+            }
+            else if (c is '╗' or '╝' && IsCommitRow (i))
+            {
+                return i;
+            }
+            else if (c is not ('║' or '╬'))
+            {
+                break;
+            }
+        }
+        return top;
+    }
+
+    /// <summary>Follows a column down to its first (bottom-most) commit.</summary>
+    private int? BranchStart (int row, int column)
+    {
+        int? bottom = null;
+        for (int i = row + 1; i < _lines.Length; i++)
+        {
+            char c = Cell (i, column);
+            if (c is '●' or '○')
+            {
+                bottom = i;
+            }
+            else if (c is not ('║' or '╬'))
+            {
+                break;
+            }
+        }
+        return bottom;
     }
 
     private List<string> LabelsFor (int row)
@@ -159,6 +261,10 @@ public sealed class GraphJunctions
     }
 
     /// <summary>The branch label on a commit row, local branches before remote ones.</summary>
+    /// <summary>
+    ///     The branch labels on a commit row. Several local branches on one commit are all listed ("branches, menu"),
+    ///     remote ones (origin/main) only when there's no local branch.
+    /// </summary>
     private string? BranchOn (int row)
     {
         Match m = Decoration.Match (_lines[row]);
@@ -171,7 +277,9 @@ public sealed class GraphJunctions
             .Select (n => n.Trim ().Replace ("HEAD -> ", ""))
             .Where (n => n.Length > 0 && n != "HEAD")
             .ToList ();
-        return names.FirstOrDefault (n => !_remotes.Any (r => n.StartsWith (r + "/"))) ?? names.FirstOrDefault ();
+        List<string> local = names.Where (n => !_remotes.Any (r => n.StartsWith (r + "/"))).ToList ();
+        List<string> shown = local.Count > 0 ? local : names.Take (1).ToList ();
+        return shown.Count > 0 ? string.Join (NameSeparator, shown) : null;
     }
 
     /// <summary>The merged branch, read from a merge commit's message.</summary>
@@ -210,7 +318,13 @@ public sealed class GraphJunctions
         return $"{Colored (from)} {arrow}»\x1b[0m {Colored (to)}";
     }
 
-    private static string Colored (string name)
+    private const string NameSeparator = ", ";
+    private static string Separator => $"{Theme.Sgr (Theme.Dimmed (Theme.Foreground, Theme.JunctionDim + 0.15))}, \x1b[0m";
+
+    private static string Colored (string names) =>
+        string.Join (Separator, names.Split (NameSeparator).Select (ColoredName));
+
+    private static string ColoredName (string name)
     {
         Color color = name == "?" ? Theme.Dimmed (Theme.Foreground, Theme.JunctionDim + 0.15)
             : Regex.IsMatch (name, @"^(?:[^/]+/)?(main|master|trunk)$") ? Theme.Dimmed (Theme.MainBranchColor, Theme.JunctionDim)

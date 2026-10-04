@@ -115,7 +115,7 @@ FrameView right = new ()
     Height = Dim.Fill (HintHeight)
 };
 
-AppView[] menuViews = [AppView.Status, AppView.Commit, AppView.Log, AppView.Tags];
+AppView[] menuViews = [AppView.Status, AppView.Commit, AppView.Log, AppView.Tags, AppView.Branches];
 AnsiListView menu = new ()
 {
     Width = Dim.Fill (),
@@ -160,7 +160,14 @@ AnsiListView tagList = new ()
     Visible = false
 };
 
-middle.Add (statusList, commitList, graphList, fileList, tagList);
+AnsiListView branchList = new ()
+{
+    Width = Dim.Fill (),
+    Height = Dim.Fill (),
+    Visible = false
+};
+
+middle.Add (statusList, commitList, graphList, fileList, tagList, branchList);
 
 AnsiView preview = new ()
 {
@@ -194,11 +201,13 @@ preview.ScrollFrom (graphList);
 preview.ScrollFrom (fileList);
 preview.ScrollFrom (commitList);
 preview.ScrollFrom (tagList);
+preview.ScrollFrom (branchList);
 
 Q += GitActions.Bind (rzeka, window, app);
 Q += StatusPanel.Bind (rzeka, statusList, app);
 Q += CommitPanel.Bind (rzeka, commitList, commitOptions, app);
 Q += TagPanel.Bind (rzeka, tagList, app);
+Q += BranchPanel.Bind (rzeka, branchList, app);
 
 // ── Menu and layout ─────────────────────────────────────────────────────────
 
@@ -228,6 +237,7 @@ Q += rzeka.Weave<ViewSelected, CommitOpened> (
             statusList.Visible = view == AppView.Status;
             commitList.Visible = view == AppView.Commit;
             tagList.Visible = view == AppView.Tags;
+            branchList.Visible = view == AppView.Branches;
             graphList.Visible = view == AppView.Log && hash is null;
             fileList.Visible = view == AppView.Log && hash is not null;
 
@@ -248,6 +258,7 @@ Q += rzeka.Weave<ViewSelected, CommitOpened> (
                 AppView.Status => "status",
                 AppView.Commit => "commit",
                 AppView.Tags => "tags",
+                AppView.Branches => "branches",
                 _ => hash is null ? "log" : filesTitle
             };
 
@@ -272,6 +283,7 @@ void FocusSelectedList ()
         AppView.Status => statusList,
         AppView.Commit => commitList,
         AppView.Tags => tagList,
+        AppView.Branches => branchList,
         _ => fileList.Visible ? fileList : graphList
     };
     if (target.Visible)
@@ -308,7 +320,7 @@ statusList.KeyDown += (_, key) =>
     }
 };
 
-foreach (View list in new View[] { statusList, commitList, graphList, tagList })
+foreach (View list in new View[] { statusList, commitList, graphList, tagList, branchList })
 {
     list.KeyDown += (_, key) =>
     {
@@ -454,10 +466,11 @@ Shortcuts.Area FocusedArea () =>
     : graphList.HasFocus ? Shortcuts.Area.Log
     : fileList.HasFocus ? Shortcuts.Area.Files
     : tagList.HasFocus ? Shortcuts.Area.Tags
+    : branchList.HasFocus ? Shortcuts.Area.Branches
     : preview.HasFocus ? Shortcuts.Area.Preview
     : Shortcuts.Area.Menu;
 
-foreach (View view in new View[] { menu, statusList, commitList, graphList, fileList, tagList, preview })
+foreach (View view in new View[] { menu, statusList, commitList, graphList, fileList, tagList, branchList, preview })
 {
     view.HasFocusChanged += (_, _) => hintBar.SetAnsi (Shortcuts.Hint (FocusedArea ()));
 }
@@ -490,18 +503,54 @@ Q += rzeka.Loom<CommitJumpRequested, CommitCloseRequested> (
     graphList,
     jumps => jumps.Select (_ => new CommitCloseRequested ())
 );
+int RowOf (string hash) => graphLines.FindIndex (line => HashOf (line) is { } h && (h.StartsWith (hash) || hash.StartsWith (h)));
+string? pendingJump = null;      // a commit the graph doesn't show yet (it reloads after committing)
+
 Q += rzeka.Weave<CommitJumpRequested> (
     graphList,
     jumps => jumps.Subscribe (j =>
     {
-        int row = graphLines.FindIndex (line => HashOf (line) is { } h && (h.StartsWith (j.Hash) || j.Hash.StartsWith (h)));
+        int row = RowOf (j.Hash);
         if (row >= 0)
         {
             graphList.SelectedItem = row;
         }
-        pendingFocus = graphList;
-        menu.SelectedItem = Array.IndexOf (menuViews, AppView.Log);
+        else
+        {
+            pendingJump = j.Hash;           // the graph reload below selects it once it's there
+        }
+
+        if (graphList.Visible)
+        {
+            graphList.SetFocus ();          // already in the log (e.g. Enter on a junction)
+        }
+        else
+        {
+            pendingFocus = graphList;
+            menu.SelectedItem = Array.IndexOf (menuViews, AppView.Log);
+        }
     })
+);
+
+// A commit, amend, reword or merge went through → show the new commit in the log
+Q += rzeka.Loom<GitActionResponse, CommitJumpRequested> (
+    graphList,
+    done => done
+        .Where (r => r.WasSuccessful && r.Request.Description is "commit" or "amend" or "reword" or "merge")
+        .Select (_ => new CommitJumpRequested (GitSync.Run ("rev-parse", "--short", "HEAD").Output.Trim ()))
+);
+
+// Enter on a junction row → the other end of that branch
+Q += rzeka.Strand (
+    graphList,
+    Observable.FromEventPattern<CommandEventArgs> (
+            h => graphList.Accepting += h,
+            h => graphList.Accepting -= h)
+        .Where (_ => graphList.SelectedItem is int i && HashOf (graphLines[i]) is null)
+        .Do (e => e.EventArgs.Handled = true)
+        .Select (_ => GraphJunctions.OtherEnd (graphLines, graphList.SelectedItem!.Value))
+        .Where (row => row is int r && HashOf (graphLines[r]) is not null)
+        .Select (row => new CommitJumpRequested (HashOf (graphLines[row!.Value])!))
 );
 
 // t on a commit in the graph → the new-tag dialog for that commit
@@ -539,7 +588,7 @@ Q += rzeka.Shuttle<GraphRequest, GraphResponse> (
         .Switch ()
 );
 
-// GraphResponse → graph list, with the newest commit selected
+// GraphResponse → graph list, with a pending jump's commit or the newest commit selected
 Q += rzeka.Weave<GraphResponse> (
     graphList,
     responses => responses.Subscribe (r =>
@@ -548,7 +597,11 @@ Q += rzeka.Weave<GraphResponse> (
         graphLines = AnsiParser.Strip (graphAnsi).Split ('\n').ToList ();
         graphList.SetAnsi (graphAnsi);
         graphList.SelectedItem = null;
-        graphList.SelectedItem = 0;
+
+        // A jump waiting for this reload (e.g. the commit just made), otherwise the newest commit
+        int jumpRow = pendingJump is { } hash ? RowOf (hash) : -1;
+        pendingJump = null;
+        graphList.SelectedItem = jumpRow >= 0 ? jumpRow : 0;
     })
 );
 
