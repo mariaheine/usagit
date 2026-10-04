@@ -60,7 +60,9 @@ public static class GitHelp
                 ("git diff --cached | delta", "preview: everything staged, i.e. what the commit will contain"),
                 ("git show --stat HEAD", "preview of the amend entries: the last commit"),
                 ("git diff --cached --quiet", "before the dialog: is anything staged? (exit code 1 = yes)"),
-                ("git branch -r --contains HEAD", "before amending: is the last commit already pushed?")
+                ("git branch -r --contains HEAD", "before amending: is the last commit already pushed?"),
+                ("git symbolic-ref --quiet HEAD", "before any commit: on a branch? If not (detached), usagit warns and offers:"),
+                ("", "(git switch -c <name>: a branch right here, so the commit lands on it)")
             ],
             [
                 ("Enter", "git cwork \"<message>\"", "your alias, i.e. git commit -m \"📐 <message>\""),

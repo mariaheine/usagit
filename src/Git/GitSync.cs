@@ -37,6 +37,9 @@ public static class GitSync
         return (proc.ExitCode, output.Result, error.Result);
     }
 
+    /// <summary>True when HEAD points straight at a commit instead of a branch (symbolic-ref fails then).</summary>
+    public static bool IsDetached () => Run ("symbolic-ref", "--quiet", "HEAD").ExitCode != 0;
+
     /// <summary>True when the index has changes to commit.</summary>
     public static bool HasStagedChanges () => Run ("diff", "--cached", "--quiet").ExitCode == 1;
 

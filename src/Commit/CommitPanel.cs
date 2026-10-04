@@ -58,10 +58,53 @@ public static class CommitPanel
         return Q;
     }
 
+    /// <summary>
+    ///     The detached-HEAD warning before a commit. Returns true to go on with the commit: either on a branch just
+    ///     created here ("Create a branch first"), or deliberately detached ("Commit anyway"). Cancel is the default.
+    /// </summary>
+    // Terminal.Gui makes the last button the default (Enter), so Cancel comes last
+    private static bool ConfirmDetachedCommit (IApplication app)
+    {
+        string at = GitSync.Run ("rev-parse", "--short", "HEAD").Output.Trim ();
+        int? choice = MessageBox.Query (app, "detached HEAD",
+            $"You're on a detached HEAD (at {at}), not on a branch.\n" +
+            "A commit here belongs to no branch: once you switch away,\n" +
+            "nothing points at it anymore and it's easy to lose.",
+            "Commit anyway", "Create a branch first", "Cancel");
+
+        if (choice == 0)
+        {
+            return true;
+        }
+        if (choice != 1)
+        {
+            return false;                     // Cancel, Enter or Esc
+        }
+
+        (string Name, int Button)? branch = BranchDialogs.AskName (app, "branch for this commit", $"A new branch at {at}, then the commit goes onto it:", "", "Create");
+        if (branch is not { } b)
+        {
+            return false;
+        }
+        (int exit, _, string error) = GitSync.Run ("switch", "-c", b.Name);
+        if (exit != 0)
+        {
+            MessageBox.ErrorQuery (app, "git switch failed", error.Trim (), "OK");
+            return false;
+        }
+        return true;
+    }
+
     private const string PushedWarning = "⚠ This commit is already pushed. Amending rewrites it,\nso you'd need to force-push afterwards.";
 
     private static CommitConfirmed? Confirm (CommitOption option, IReadOnlyList<CommitOption> options, IApplication app)
     {
+        // Committing on a detached HEAD is almost never meant: warn first, and offer a branch to commit on
+        if (GitSync.IsDetached () && !ConfirmDetachedCommit (app))
+        {
+            return null;
+        }
+
         switch (option.Kind)
         {
             case CommitKind.Alias:
