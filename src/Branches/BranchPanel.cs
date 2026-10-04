@@ -139,7 +139,7 @@ public static class BranchPanel
         );
 
         // Enter / n / R / d / m / p / f / c → a dialog or confirmation → BranchConfirmed
-        Key[] actionKeys = [Key.N, Key.R.WithShift, Key.D, Key.M, Key.P, Key.F, Key.C];
+        Key[] actionKeys = [Key.N, Key.R.WithShift, Key.D, Key.M, Key.U, Key.P, Key.F, Key.C];
         Q += rzeka.Strand (
             list,
             Observable.Merge (
@@ -293,6 +293,11 @@ public static class BranchPanel
                 : null;
         }
 
+        if (key == Key.U)
+        {
+            return UpdateFrom (app, branch, current);
+        }
+
         if (key == Key.P)
         {
             if (branch.IsRemote)
@@ -312,6 +317,42 @@ public static class BranchPanel
         }
 
         return null;
+    }
+
+    /// <summary>
+    ///     u: catch the current branch up with the selected one. A fast-forward when the current branch hasn't moved on
+    ///     (no merge commit, it just moves forward); otherwise a normal merge is offered.
+    /// </summary>
+    private static BranchConfirmed? UpdateFrom (IApplication app, BranchEntry branch, string current)
+    {
+        if (branch.IsCurrent)
+        {
+            MessageBox.Query (app, "update", "Select the branch to update from (e.g. main), not the one you're on.", "OK");
+            return null;
+        }
+        if (GitSync.Run ("merge-base", "--is-ancestor", branch.Name, "HEAD").ExitCode == 0)
+        {
+            MessageBox.Query (app, "update", $"{current} already has everything from {branch.Name}.", "OK");
+            return null;
+        }
+
+        string count = GitSync.Run ("rev-list", "--count", $"HEAD..{branch.Name}").Output.Trim ();
+        string commits = count == "1" ? "1 commit" : $"{count} commits";
+
+        if (GitSync.Run ("merge-base", "--is-ancestor", "HEAD", branch.Name).ExitCode == 0)
+        {
+            return MessageBox.Query (app, "update",
+                $"Move {current} forward to {branch.Name}?\n\n{commits}, and no merge commit:\n{current} hasn't moved on, so it can simply catch up (a fast-forward).",
+                "Update", "No") == 0
+                ? new BranchConfirmed ("update", [["merge", "--ff-only", branch.Name]])
+                : null;
+        }
+
+        return MessageBox.Query (app, "update",
+            $"{current} and {branch.Name} have both moved on,\nso {current} can't simply catch up.\n\nMerge {branch.Name} into {current} instead ({commits}, with a merge commit)?",
+            "Merge", "No") == 0
+            ? new BranchConfirmed ("merge", [["merge", "--no-edit", branch.Name]])
+            : null;
     }
 
     private static BranchConfirmed? NewBranch (IApplication app, string start)

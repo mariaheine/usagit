@@ -486,13 +486,13 @@ app.Keyboard.KeyDown += (_, key) =>
     }
 };
 
-// ? or F1 anywhere → every shortcut at a glance
+// ? or F1 anywhere → the git commands behind the view you're in
 window.KeyDown += (_, key) =>
 {
     if (key == new Key ('?') || key == Key.F1)
     {
         key.Handled = true;
-        Shortcuts.ShowOverview (app);
+        GitHelp.Show (app, FocusedArea ());
     }
 };
 

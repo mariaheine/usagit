@@ -1,0 +1,218 @@
+using System.Text.RegularExpressions;
+using Terminal.Gui.App;
+using Terminal.Gui.Input;
+using Terminal.Gui.Text;
+
+namespace Usagit;
+
+/// <summary>
+///     The ? popup: for the view you're in, the git commands usagit runs, both the automatic ones that fill the view
+///     and the ones behind each key. ←/→ flips through the other views. Keep this in step with the code when changing
+///     a command.
+/// </summary>
+public static class GitHelp
+{
+    private sealed record Page (
+        Shortcuts.Area Area,
+        string Title,
+        (string Command, string Note)[] Shows,
+        (string Key, string Command, string? Note)[] Keys);
+
+    private static readonly Page[] Pages =
+    [
+        new (Shortcuts.Area.Menu, "usagit",
+            [
+                ("git rev-parse, git config, git remote …", "small questions usagit asks along the way"),
+                ("GIT_TERMINAL_PROMPT=0", "set for every git command, so git fails with a message instead of stopping for a password"),
+                ("delta, git-graph, chafa", "not git, but the tools drawing diffs, the log and Usagi")
+            ],
+            [
+                ("↑↓", "(choose a view)", null),
+                ("? F1", "(this page, ←/→ for the other views)", null),
+                ("F6", "(next panel)", null),
+                ("Ctrl+D", "(quit, from anywhere)", null)
+            ]),
+
+        new (Shortcuts.Area.Status, "status",
+            [
+                ("git status --porcelain=v1 -z -uall", "the list: every changed file, -uall also lists files inside new folders"),
+                ("git diff -- <file> | delta", "preview of an unstaged file"),
+                ("git diff --cached -- <file> | delta", "preview of a staged file (--cached = the index)"),
+                ("git diff --no-index -- /dev/null <file> | delta", "preview of an untracked file: compared with nothing, so all of it is new")
+            ],
+            [
+                ("Space", "git add -- <file>", "stage an unstaged or untracked file"),
+                ("Space", "git restore --staged -- <file>", "unstage a staged file (the changes stay in the file)"),
+                ("r", "git restore -- <file>", "throw away unstaged changes"),
+                ("r", "git clean -f -- <file>", "delete an untracked file"),
+                ("c", "(to the commit view)", null)
+            ]),
+
+        new (Shortcuts.Area.Commit, "commit",
+            [
+                ("git config --get-regexp ^alias\\.c", "at startup: your c… aliases become the commit types"),
+                ("git diff --cached | delta", "preview: everything staged, i.e. what the commit will contain"),
+                ("git show --stat HEAD", "preview of the amend entries: the last commit"),
+                ("git diff --cached --quiet", "before the dialog: is anything staged? (exit code 1 = yes)"),
+                ("git branch -r --contains HEAD", "before amending: is the last commit already pushed?")
+            ],
+            [
+                ("Enter", "git cwork \"<message>\"", "your alias, i.e. git commit -m \"🛠️ <message>\""),
+                ("Enter", "git camend", "amend (no edit), i.e. git commit --amend --no-edit"),
+                ("Enter", "git commit --amend --only -m \"<message>\"", "amend (reword): --only leaves anything staged out")
+            ]),
+
+        new (Shortcuts.Area.Log, "log",
+            [
+                ("git-graph --style double --format \"%h%d %s\"", "the graph (git-graph, not git); %d adds branch and tag names"),
+                ("git show --stat --format=fuller <commit>", "preview: the commit's header and which files changed"),
+                ("git remote -v", "matches pull merges (\"Merge branch 'main' of <url>\") to origin/main in junction labels")
+            ],
+            [
+                ("Enter", "git diff-tree --no-commit-id -r --root --name-status <commit>", "the commit's files; --root makes it work for the first commit"),
+                ("t", "git tag <name> <commit>", "tag the selected commit")
+            ]),
+
+        new (Shortcuts.Area.Files, "commit files",
+            [
+                ("git show --format= <commit> -- <file> | delta", "preview: that file's change in the commit (--format= drops the header)"),
+                ("git show --format= -M <commit> -- <old> <new> | delta", "for a renamed file: both names, so git sees the rename")
+            ],
+            []),
+
+        new (Shortcuts.Area.Tags, "tags",
+            [
+                ("git for-each-ref --sort=-creatordate refs/tags", "the list, newest first"),
+                ("git describe --tags --abbrev=0 <tag>^", "preview: the tag before this one"),
+                ("git log <previous>..<tag>", "preview: every commit since the previous tag, the release notes"),
+                ("git tag --list --sort=-v:refname", "the newest vX.Y.Z, for the patch / minor / major suggestions")
+            ],
+            [
+                ("Enter", "git tag <name> HEAD", "a new lightweight tag"),
+                ("Enter", "git tag -a <name> -m \"<message>\" HEAD", "with a message: an annotated tag"),
+                ("p", "git push origin refs/tags/<tag>", "tags don't go along with a normal push"),
+                ("d", "git tag -d <tag>", "delete here"),
+                ("d", "git push origin :refs/tags/<tag>", "… and on the remote (\":\" = push nothing to it)"),
+                ("d", "git ls-remote --tags origin refs/tags/<tag>", "first: is the tag on the remote too?")
+            ]),
+
+        new (Shortcuts.Area.Branches, "branches",
+            [
+                ("git for-each-ref --sort=-committerdate refs/heads refs/remotes", "the list; its %(upstream:track) field gives ↑ not pushed / ↓ not pulled"),
+                ("", "(the arrows compare with the remote as of the last fetch, f updates them)"),
+                ("git branch --merged HEAD", "which branches get ✓ merged"),
+                ("git log HEAD..<branch>", "preview: what merging the branch would bring (A..B = in B, not in A)"),
+                ("git log <upstream>..HEAD", "preview of your branch: not pushed yet (and the other way round: not pulled)")
+            ],
+            [
+                ("Enter", "git switch <branch>", null),
+                ("Enter", "git switch --track origin/<branch>", "on a remote branch: a local copy that tracks it"),
+                ("n", "git switch -c <name> <start>", "create and switch (\"Create only\": git branch <name> <start>)"),
+                ("R", "git branch -m <old> <new>", null),
+                ("d", "git branch -d <branch>", "-d refuses unmerged work, -D (\"Delete anyway\") doesn't"),
+                ("d", "git push origin --delete <branch>", "on a remote branch"),
+                ("m", "git merge --no-edit <branch>", "--no-edit: git would otherwise open an editor for the message"),
+                ("m", "git merge --abort", "after conflicts, if you choose Abort merge"),
+                ("u", "git merge --ff-only <branch>", "catch up without a merge commit, when possible"),
+                ("u", "git merge-base --is-ancestor HEAD <branch>", "first: can it simply catch up?"),
+                ("p", "git push -u origin <branch>", "-u remembers origin/<branch> as its upstream"),
+                ("f", "git fetch --all --prune", "--prune forgets remote branches that were deleted there"),
+                ("c", "git branch -d <branch>", "for each ticked branch")
+            ]),
+
+        new (Shortcuts.Area.Preview, "preview",
+            [
+                ("delta --paging=never --width=<w> --syntax-theme=DarkNeon …", "every diff goes through delta, with the colors from Theme.cs"),
+                ("chafa --format=symbols --size=<w>x<h> …", "Usagi in the corner (not git, but it runs all the time)")
+            ],
+            [])
+    ];
+
+    private const string Reset = "\x1b[0m", Faint = "\x1b[2m", Bold = "\x1b[1m";
+
+    /// <summary>The popup for <paramref name="area"/>; ←/→ flips through the other views, Esc closes.</summary>
+    public static void Show (IApplication app, Shortcuts.Area area)
+    {
+        List<List<string>> rendered = Pages.Select (Render).ToList ();
+        int page = Math.Max (0, Array.FindIndex (Pages, p => p.Area == area));
+
+        using Dialog dialog = new () { Title = "what git runs" };
+        AnsiView text = new ()
+        {
+            Width = rendered.Max (lines => lines.Max (Visible)) + 1,
+            Height = rendered.Max (lines => lines.Count),
+            CanFocus = true
+        };
+
+        void ShowPage ()
+        {
+            text.SetAnsi (string.Join ('\n', rendered[page]));
+        }
+
+        text.KeyDown += (_, key) =>
+        {
+            if (key == Key.CursorRight || key == Key.CursorLeft)
+            {
+                key.Handled = true;
+                page = (page + (key == Key.CursorRight ? 1 : -1) + Pages.Length) % Pages.Length;
+                ShowPage ();
+            }
+        };
+
+        ShowPage ();
+        dialog.Add (text);
+        dialog.AddButton (new Button { Title = "Close" });
+        text.SetFocus ();
+        app.Run (dialog);
+    }
+
+    private static List<string> Render (Page page)
+    {
+        List<string> lines =
+        [
+            $"{Bold}{page.Title}{Reset}{Faint}  ·  what usagit runs here  ·  ←/→ other views{Reset}",
+            ""
+        ];
+
+        if (page.Shows.Length > 0)
+        {
+            lines.Add ($"{Bold}to show this view{Reset}");
+            foreach ((string command, string note) in page.Shows)
+            {
+                if (command.Length > 0)
+                {
+                    lines.Add ($"  {Command (command)}");
+                }
+                lines.Add ($"      {Faint}{note}{Reset}");
+            }
+        }
+
+        if (page.Keys.Length > 0)
+        {
+            lines.Add ("");
+            lines.Add ($"{Bold}keys{Reset}");
+            int width = page.Keys.Max (k => k.Key.GetColumns ());
+            string previousKey = "";
+            foreach ((string key, string command, string? note) in page.Keys)
+            {
+                // A key with several commands is only named once
+                string shown = key == previousKey ? new string (' ', width) : key + new string (' ', width - key.GetColumns ());
+                previousKey = key;
+                lines.Add ($"  {Theme.Sgr (Theme.Header)}{shown}{Reset}  {Command (command)}");
+                if (note is not null)
+                {
+                    lines.Add ($"  {new string (' ', width)}      {Faint}{note}{Reset}");
+                }
+            }
+        }
+        return lines;
+    }
+
+    /// <summary>A command with its &lt;placeholders&gt; in the soft yellow; "(…)" entries aren't commands, so they're dimmed.</summary>
+    private static string Command (string command) =>
+        command.StartsWith ('(')
+            ? $"{Faint}{command}{Reset}"
+            : Regex.Replace (command, "<[^>]+>", m => $"{Theme.Sgr (Theme.UnstagedColor)}{m.Value}{Reset}");
+
+    private static int Visible (string ansi) => AnsiParser.Strip (ansi).GetColumns ();
+}
