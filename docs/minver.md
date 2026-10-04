@@ -38,7 +38,7 @@ MinVer is a dependency of the **project being built**, not of anything that uses
 - `alpha.0` is only MinVer's default label. To change it, e.g. to `-dev.0.3`:
   `<MinVerDefaultPreReleaseIdentifiers>dev.0</MinVerDefaultPreReleaseIdentifiers>`.
 - The number after `alpha.0.` is the **height**: the distance from the tag. MinVer takes the shortest path through the history, so with merge commits it can be smaller than `git rev-list --count v0.1.1..HEAD`.
-- A release is simply: tag the commit, build it. usagit's 🌒 *release from HEAD* (tag view) does the tagging part: changelog, release commit, then the tag on exactly that commit.
+- A release is simply: tag the commit, build it. usagit's 🌒 *release from HEAD* (tag view) does the tagging part: changelog, release commit, then the tag on exactly that commit (see [release.md](release.md)).
 
 ## Locally and in CI: the same thing
 
