@@ -9,6 +9,15 @@ using Usagit;
 #if DEBUG
 using Rzeka.Dev;
 #endif
+
+// usagit --version: print it and stop, before the TUI starts
+string version = AppVersion ();
+if (args.Contains ("--version"))
+{
+    Console.WriteLine ($"usagit {version}");
+    return;
+}
+
 using IApplication app = Application.Create ();
 
 string graphAnsi = ColorGraph (RunGitGraph ().TrimEnd ('\n'));
@@ -26,7 +35,7 @@ IDisposable devServer = spring.EnableDevServer();
 IRzeka rzeka = spring.Create ("usagit", mainThread);
 CollectibleDisposable Q = new ();
 
-using Window window = new () { Title = "° usagit °" };
+using Window window = new () { Title = $"° usagit {version} °" };
 window.SetScheme (Theme.App);
 
 Label label = new ()
@@ -145,13 +154,29 @@ ListView fileList = new ()
     Height = Dim.Fill (),
     Visible = false
 };
-AnsiListView commitList = new ()
+// The commit view: the commit types on top, and below them a small reminder of what each one is for
+View commitView = new ()
 {
     Width = Dim.Fill (),
     Height = Dim.Fill (),
-    Visible = false
+    Visible = false,
+    CanFocus = true
+};
+AnsiListView commitList = new ()
+{
+    Width = Dim.Fill (),
+    Height = commitOptions.Count
 };
 commitList.SetAnsi (string.Join ('\n', commitOptions.Select (o => o.Render ())));
+AnsiView commitLegend = new ()
+{
+    Y = Pos.Bottom (commitList) + 1,
+    Width = Dim.Fill (),
+    Height = Dim.Fill (),
+    CanFocus = false
+};
+commitLegend.SetAnsi (CommitTypes.Legend (commitOptions));
+commitView.Add (commitList, commitLegend);
 
 AnsiListView tagList = new ()
 {
@@ -206,7 +231,7 @@ AnsiListView stashFileList = new () { Width = Dim.Fill (), Height = Dim.Fill (),
 stashView.Add (stashList, stashFileList);
 string? stashTitle = null;
 
-middle.Add (statusList, commitList, graphList, fileList, tagList, branchList, stashView, filesPanel);
+middle.Add (statusList, commitView, graphList, fileList, tagList, branchList, stashView, filesPanel);
 
 AnsiView preview = new ()
 {
@@ -306,7 +331,7 @@ Q += rzeka.Weave<ViewSelected, CommitOpened> (
             string? hash = t.Item2.Hash;
 
             statusList.Visible = view == AppView.Status;
-            commitList.Visible = view == AppView.Commit;
+            commitView.Visible = view == AppView.Commit;
             tagList.Visible = view == AppView.Tags;
             branchList.Visible = view == AppView.Branches;
             filesPanel.Visible = view == AppView.Files;
@@ -631,7 +656,7 @@ Q += rzeka.Weave<CommitJumpRequested> (
 Q += rzeka.Loom<GitActionResponse, CommitJumpRequested> (
     graphList,
     done => done
-        .Where (r => r.WasSuccessful && r.Request.Description is "commit" or "amend" or "reword" or "merge" or "detach" or "reset" or "revert")
+        .Where (r => r.WasSuccessful && r.Request.Description is "commit" or "amend" or "reword" or "merge" or "detach" or "reset" or "revert" or "release tag")
         .Select (_ => new CommitJumpRequested (GitSync.Run ("rev-parse", "--short", "HEAD").Output.Trim ()))
 );
 
@@ -693,6 +718,12 @@ Q += rzeka.Strand (
 );
 
 // ── Graph reload ────────────────────────────────────────────────────────────
+
+// The title line: usagit's version and the branch you're on, kept current after git actions and outside changes
+void UpdateTitle () => window.Title = $"° usagit {version} · ⎇ {CurrentBranch ()} °";
+UpdateTitle ();
+Q += rzeka.Weave<GitActionResponse> (window, done => done.Subscribe (_ => UpdateTitle ()));
+Q += rzeka.Weave<RepoChanged> (window, changes => changes.Where (c => c.History).Subscribe (_ => UpdateTitle ()));
 
 // Changes made outside usagit (another terminal, your editor, an IDE) → RepoChanged
 Q += rzeka.Strand (window, RepoWatcher.Changes ());
@@ -761,6 +792,23 @@ rzeka.Dispose ();
 #if DEBUG
 devServer.Dispose ();
 #endif
+
+// usagit's version from MinVer (its own tags), without the "+commit" the SDK appends
+static string AppVersion ()
+{
+    string? info = typeof (Shortcuts).Assembly
+        .GetCustomAttributes (typeof (System.Reflection.AssemblyInformationalVersionAttribute), false)
+        .OfType<System.Reflection.AssemblyInformationalVersionAttribute> ()
+        .FirstOrDefault ()?.InformationalVersion;
+    return info?.Split ('+')[0] ?? "?";
+}
+
+// The branch HEAD is on, or "detached at <commit>" when it points straight at a commit
+static string CurrentBranch ()
+{
+    string branch = GitSync.Run ("branch", "--show-current").Output.Trim ();
+    return branch.Length > 0 ? branch : $"detached at {GitSync.Run ("rev-parse", "--short", "HEAD").Output.Trim ()}";
+}
 
 // The hash right after the graph drawing (labels later in the line can contain hex-looking branch names)
 static string? HashOf (string line)

@@ -9,11 +9,12 @@ public sealed class TagsResponse (TagsRequest request, bool wasSuccessful, List<
     public List<TagEntry> Tags { get; } = tags;
 }
 
-/// <summary>The row under the cursor in the tag list: a tag, or null for the "+ new tag on HEAD" row.</summary>
+/// <summary>The row under the cursor in the tag list: a tag, or null for the "+ new tag" / "release" rows.</summary>
 [HasState]
-public sealed class TagRowSelected (TagEntry? tag) : Matter
+public sealed class TagRowSelected (TagEntry? tag, bool releaseRow = false) : Matter
 {
     public TagEntry? Tag { get; } = tag;
+    public bool ReleaseRow { get; } = releaseRow;
 }
 
 /// <summary>
@@ -31,4 +32,15 @@ public sealed class TagConfirmed (string description, IReadOnlyList<string[]> co
 public sealed class CommitJumpRequested (string hash) : Matter
 {
     public string Hash { get; } = hash;
+}
+
+/// <summary>
+///     The user confirmed a release: CHANGELOG.md is already written; stage + commit it, then tag that commit.
+///     The tag waits for the commit's success, so a failed commit (e.g. a hook) never leaves a tag on the wrong commit.
+/// </summary>
+public sealed class ReleaseConfirmed (string version, string[] commitArgs, string[] tagArgs) : Matter
+{
+    public string Version { get; } = version;
+    public string[] CommitArgs { get; } = commitArgs;
+    public string[] TagArgs { get; } = tagArgs;
 }

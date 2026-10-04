@@ -17,7 +17,10 @@ public static class TagPanel
         List<TagEntry> tags = [];
 
         // Row 0 is "+ new tag on HEAD", the tags come after it
-        TagEntry? TagAt (int? row) => row is int i && i > 0 && i - 1 < tags.Count ? tags[i - 1] : null;
+        // Row 0 is "+ new tag on HEAD", row 1 "🌒 release from HEAD", the tags come after them
+        const int FirstTagRow = 2;
+        TagEntry? TagAt (int? row) => row is int i && i >= FirstTagRow && i - FirstTagRow < tags.Count ? tags[i - FirstTagRow] : null;
+        string[]? pendingReleaseTag = null;       // the tag of a release, waiting for its commit to succeed
 
         // ── Loading ─────────────────────────────────────────────────────────
 
@@ -61,9 +64,10 @@ public static class TagPanel
                 string newRow = $" {Theme.Sgr (Theme.Header)}+ new tag on HEAD\x1b[0m";
 
                 int keep = list.SelectedItem ?? 0;
-                list.SetAnsi (string.Join ('\n', rows.Prepend (newRow)), keepScroll: true);
+                string releaseRow = $" {CommitTypes.EmojiOf ("crelease", "🌒")} release from HEAD \x1b[2m(changelog, commit, tag)\x1b[0m";
+                list.SetAnsi (string.Join ('\n', rows.Prepend (releaseRow).Prepend (newRow)), keepScroll: true);
                 list.SelectedItem = null;                                    // so the next line always raises ValueChanged
-                list.SelectedItem = Math.Min (keep, tags.Count);
+                list.SelectedItem = Math.Min (keep, tags.Count + FirstTagRow - 1);
             })
         );
 
@@ -76,7 +80,7 @@ public static class TagPanel
                     h => list.ValueChanged += h,
                     h => list.ValueChanged -= h)
                 .Where (e => e.EventArgs.NewValue is int)
-                .Select (e => new TagRowSelected (TagAt (e.EventArgs.NewValue)))
+                .Select (e => new TagRowSelected (TagAt (e.EventArgs.NewValue), releaseRow: e.EventArgs.NewValue == 1))
         );
 
         // While the tag view is showing: a tag → its summary, the new-tag row → what HEAD is
@@ -85,8 +89,9 @@ public static class TagPanel
             (selected, views) => selected
                 .CombineLatestMatter (views)
                 .Where (t => t.Item2.View == AppView.Tags)
-                .Select (t => new PreviewRequest (t.Item1.Tag is { } tag
-                    ? new PreviewTarget.TagSummary (tag.Name)
+                .Select (t => new PreviewRequest (
+                    t.Item1.Tag is { } tag ? new PreviewTarget.TagSummary (tag.Name)
+                    : t.Item1.ReleaseRow ? new PreviewTarget.ReleasePreview ()
                     : new PreviewTarget.CommitSummary ("HEAD")))
         );
 
@@ -120,6 +125,43 @@ public static class TagPanel
                         .Select (k => k.Key == Key.D ? ConfirmDelete (app, k.Tag!) : ConfirmPush (app, k.Tag!)))
                 .Where (confirmed => confirmed is not null)
                 .Select (confirmed => confirmed!)
+        );
+
+        // Enter on the release row → the release dialog (it writes CHANGELOG.md when you confirm)
+        Q += rzeka.Strand (
+            list,
+            enter
+                .Where (_ => list.SelectedItem == 1)
+                .Select (_ => ReleaseDialog.Show (app))
+                .Where (confirmed => confirmed is not null)
+                .Select (confirmed => confirmed!)
+        );
+
+        // ReleaseConfirmed → stage CHANGELOG.md and commit it; the tag waits for the commit (below)
+        Q += rzeka.Loom<ReleaseConfirmed, GitActionRequest> (
+            list,
+            releases => releases
+                .Do (r => pendingReleaseTag = r.TagArgs)
+                .SelectMany (r => new[]
+                {
+                    new GitActionRequest ("release changelog", ["add", "--", "CHANGELOG.md"]),
+                    new GitActionRequest ("release commit", r.CommitArgs, changesHistory: true)
+                })
+        );
+
+        // The release commit went through → tag it. If it failed (e.g. a hook), no tag: it would land on the wrong commit
+        Q += rzeka.Loom<GitActionResponse, GitActionRequest> (
+            list,
+            done => done
+                .Where (r => r.Request.Description == "release commit")
+                .Select (r =>
+                {
+                    string[]? tag = r.WasSuccessful ? pendingReleaseTag : null;
+                    pendingReleaseTag = null;
+                    return tag;
+                })
+                .Where (tag => tag is not null)
+                .Select (tag => new GitActionRequest ("release tag", tag!, changesHistory: true))
         );
 
         // TagConfirmed → its git commands, in order (GitActions runs them one after another)

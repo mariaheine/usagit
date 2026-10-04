@@ -22,6 +22,7 @@ public static class GitHelp
     [
         new (Shortcuts.Area.Menu, "usagit",
             [
+                ("git branch --show-current", "the ⎇ branch in the title line (empty when HEAD is detached: then the commit is shown)"),
                 ("git rev-parse, git config, git remote …", "small questions usagit asks along the way"),
                 ("GIT_TERMINAL_PROMPT=0", "set for every git command, so git fails with a message instead of stopping for a password"),
                 ("GIT_OPTIONAL_LOCKS=0", "set too: read-only commands like git status never lock the index, so they can't block a git add"),
@@ -62,7 +63,7 @@ public static class GitHelp
                 ("git branch -r --contains HEAD", "before amending: is the last commit already pushed?")
             ],
             [
-                ("Enter", "git cwork \"<message>\"", "your alias, i.e. git commit -m \"🛠️ <message>\""),
+                ("Enter", "git cwork \"<message>\"", "your alias, i.e. git commit -m \"📐 <message>\""),
                 ("Enter", "git camend", "amend (no edit), i.e. git commit --amend --no-edit"),
                 ("Enter", "git commit --amend --only -m \"<message>\"", "amend (reword): --only leaves anything staged out")
             ]),
@@ -95,11 +96,16 @@ public static class GitHelp
                 ("git for-each-ref --sort=-creatordate refs/tags", "the list, newest first"),
                 ("git describe --tags --abbrev=0 <tag>^", "preview: the tag before this one"),
                 ("git log <previous>..<tag>", "preview: every commit since the previous tag, the release notes"),
-                ("git tag --list --sort=-v:refname", "the newest vX.Y.Z, for the patch / minor / major suggestions")
+                ("git tag --list --sort=-v:refname", "the newest vX.Y.Z, for the patch / minor / major suggestions"),
+                ("git log --first-parent --format=%s <last tag>..HEAD", "release notes: a merged feature branch counts as its one 🌲 merge commit")
             ],
             [
                 ("Enter", "git tag <name> HEAD", "a new lightweight tag"),
                 ("Enter", "git tag -a <name> -m \"<message>\" HEAD", "with a message: an annotated tag"),
+                ("Enter", "(🌒 release: the notes go into CHANGELOG.md, then)", null),
+                ("Enter", "git add -- CHANGELOG.md", null),
+                ("Enter", "git crelease \"Release <version>\"", "your alias: the 🌒 commit"),
+                ("Enter", "git tag -a --cleanup=verbatim <version> -m \"<notes>\"", "after the commit succeeded; verbatim keeps the ### lines"),
                 ("p", "git push origin refs/tags/<tag>", "tags don't go along with a normal push"),
                 ("d", "git tag -d <tag>", "delete here"),
                 ("d", "git push origin :refs/tags/<tag>", "… and on the remote (\":\" = push nothing to it)"),
@@ -121,7 +127,8 @@ public static class GitHelp
                 ("R", "git branch -m <old> <new>", null),
                 ("d", "git branch -d <branch>", "-d refuses unmerged work, -D (\"Delete anyway\") doesn't"),
                 ("d", "git push origin --delete <branch>", "on a remote branch"),
-                ("m", "git merge --no-edit <branch>", "--no-edit: git would otherwise open an editor for the message"),
+                ("m", "git merge --no-edit -m \"🌲 <Feature>\" <branch>", "a feature branch: the merge commit gets a feature title, its line in the release notes"),
+                ("m", "git merge --no-edit <branch>", "merging main: git's default message; --no-edit keeps git from opening an editor"),
                 ("m", "git merge --abort", "after conflicts, if you choose Abort merge"),
                 ("u", "git merge --ff-only <branch>", "catch up without a merge commit, when possible"),
                 ("u", "git merge-base --is-ancestor HEAD <branch>", "first: can it simply catch up?"),

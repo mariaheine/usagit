@@ -68,6 +68,35 @@ public static class BranchDialogs
         return result;
     }
 
+    /// <summary>Asks for a line of text (e.g. a merge message), pre-filled. Null when cancelled.</summary>
+    public static string? AskMessage (IApplication app, string title, string info, string initial, string button)
+    {
+        string? result = null;
+        using Dialog dialog = new () { Title = TerminalText.NormalizeEmoji (title) };
+        Label infoLabel = new () { Text = info, X = 0, Y = 0 };
+        TextField field = new () { Text = initial, X = 0, Y = 3, Width = FieldWidth + 12 };
+        Label hint = new () { Text = "Enter confirm · Esc cancel", X = 0, Y = 5 };
+        dialog.Add (infoLabel, field, hint);
+        dialog.AddButton (new Button { Title = "Cancel" });
+        Button ok = new () { Title = button };
+        dialog.AddButton (ok);
+
+        void Confirm ()
+        {
+            if (field.Text.Trim ().Length == 0)
+            {
+                return;
+            }
+            result = field.Text.Trim ();
+            app.RequestStop (dialog);
+        }
+        ok.Accepting += (_, e) => { e.Handled = true; Confirm (); };
+        field.Accepting += (_, e) => { e.Handled = true; Confirm (); };
+        field.SetFocus ();
+        app.Run (dialog);
+        return result;
+    }
+
     /// <summary>The merged branches with checkboxes (all ticked). Returns the ones to delete, or null when cancelled.</summary>
     public static List<string>? ChooseMerged (IApplication app, string current, IReadOnlyList<BranchEntry> merged)
     {

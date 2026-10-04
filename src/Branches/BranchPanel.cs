@@ -303,10 +303,23 @@ public static class BranchPanel
                 MessageBox.Query (app, "merge", $"Everything in {branch.Name} is already in {current}.", "OK");
                 return null;
             }
+            string commits = count == "1" ? "1 commit comes" : $"{count} commits come";
+
+            // Catching up with main isn't a feature: git's default message ("Merge branch 'main' into …")
             // --no-edit: git would open an editor for the merge message, which can't work inside the TUI
-            return MessageBox.Query (app, "merge", $"Merge {branch.Name} into {current}?\n\n{(count == "1" ? "1 commit comes" : $"{count} commits come")} along.", "Merge", "No") == 0
-                ? new BranchConfirmed ("merge", [["merge", "--no-edit", branch.Name]])
-                : null;
+            if (branch.IsMain)
+            {
+                return MessageBox.Query (app, "merge", $"Merge {branch.Name} into {current}?\n\n{commits} along.", "Merge", "No") == 0
+                    ? new BranchConfirmed ("merge", [["merge", "--no-edit", branch.Name]])
+                    : null;
+            }
+
+            // A feature branch: the merge commit is the feature's one line in the release notes, so it gets a 🌲 title
+            string feature = CommitOption.Load ().FirstOrDefault (o => o.Alias == "cfeature")?.Prefix ?? "🌲 ";
+            string? message = BranchDialogs.AskMessage (app, $"merge {branch.Name} into {current}",
+                $"{commits} along. The merge commit names the feature:\nit's the line release notes show for it.",
+                feature + ReleaseNotes.Humanize (branch.Name.Contains ('/') && branch.IsRemote ? branch.RemoteParts.Branch : branch.Name), "Merge");
+            return message is null ? null : new BranchConfirmed ("merge", [["merge", "--no-edit", "-m", message, branch.Name]]);
         }
 
         if (key == Key.U)

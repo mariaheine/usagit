@@ -15,6 +15,17 @@ public static class PreviewRenderer
             return message.Text;
         }
 
+        if (target is PreviewTarget.ReleasePreview)
+        {
+            const string reset = "\x1b[0m", bold = "\x1b[1m", dim = "\x1b[2m";
+            (string? previous, string body, int entries) = await Task.Run (ReleaseNotes.Build, ct);
+            string release = CommitTypes.EmojiOf ("crelease", "🌒"), work = CommitTypes.EmojiOf ("cwork", "📐");
+            string since = previous is null ? "since the first commit" : $"since {previous}";
+            return entries == 0
+                ? $"{bold}{release} release from HEAD{reset}\n{dim}{since}{reset}\n\nNothing for the notes yet: only {work} work, cleanups and such {since}.\nThey stay out of release notes; features, polish and fixes go in."
+                : $"{bold}{release} release from HEAD{reset}\n{dim}{since} · Enter edits these notes, adds them to CHANGELOG.md, commits and tags{reset}\n\n{body}";
+        }
+
         if (target is PreviewTarget.StashSummary stash)
         {
             const string reset = "\x1b[0m", bold = "\x1b[1m", dim = "\x1b[2m";

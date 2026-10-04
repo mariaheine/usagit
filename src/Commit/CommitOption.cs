@@ -51,3 +51,50 @@ public sealed record CommitOption (CommitKind Kind, string Icon, string Label, s
         return options;
     }
 }
+
+/// <summary>
+///     What each of your commit types is for, for the reminder table in the commit view, and an alias's emoji
+///     (read from your .gitconfig, so renaming an emoji there changes it everywhere in usagit).
+/// </summary>
+public static class CommitTypes
+{
+    /// <summary>Alias → what it's for, and its section in release notes (null: it stays out of them).</summary>
+    public static readonly IReadOnlyDictionary<string, (string Does, string? Notes)> Known = new Dictionary<string, (string, string?)>
+    {
+        ["cwork"] = ("daily progress, not finished yet", null),
+        ["cfeature"] = ("a finished feature (its merge)", "New"),
+        ["cpolish"] = ("visible: UI, colors, wording", "Improved"),
+        ["cfix"] = ("a bug a released version had", "Fixed"),
+        ["cclean"] = ("refactor, rename: nothing visible", null),
+        ["cdocs"] = ("README, wiki, comments", null),
+        ["cpackage"] = ("dependencies, build, CI", null),
+        ["crelease"] = ("a release's changelog (usagit)", null)
+    };
+
+    /// <summary>
+    ///     The reminder table under the commit list: each commit type, what it's for, and whether it goes into release
+    ///     notes. Two lines per type, so it fits the narrow middle panel.
+    /// </summary>
+    public static string Legend (IEnumerable<CommitOption> options)
+    {
+        const string reset = "\x1b[0m", faint = "\x1b[2m";
+        List<string> lines = [$" {faint}what each type is for{reset}"];
+        foreach (CommitOption o in options.Where (o => o.Kind == CommitKind.Alias))
+        {
+            (string does, string? notes) = Known.TryGetValue (o.Alias!, out var known) ? known : ("", null);
+            string icon = o.Icon + new string (' ', Math.Max (0, 2 - TerminalText.NormalizeEmoji (o.Icon).GetColumns ()));
+            string inNotes = notes is null ? "" : $"  {Theme.Sgr (Theme.Header)}→ notes: {notes}{reset}";
+            lines.Add ("");                                  // a blank line between the types, easier to scan
+            lines.Add ($" {icon} {o.Label}{inNotes}");
+            if (does.Length > 0)
+            {
+                lines.Add ($"    {faint}{does}{reset}");
+            }
+        }
+        return string.Join ('\n', lines);
+    }
+
+    /// <summary>The emoji your alias puts in front of the message, e.g. EmojiOf ("crelease", "🌒").</summary>
+    public static string EmojiOf (string alias, string fallback) =>
+        CommitOption.Load ().FirstOrDefault (o => o.Alias == alias)?.Icon ?? fallback;
+}
