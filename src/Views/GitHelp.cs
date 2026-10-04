@@ -65,17 +65,17 @@ public static class GitHelp
         new (Shortcuts.Area.Log, "log",
             [
                 ("git-graph --style double --format \"%h%d %s\"", "the graph (git-graph, not git); %d adds branch and tag names"),
-                ("git show --stat --format=fuller <commit>", "preview: the commit's header and which files changed"),
+                ("git show --stat --diff-merges=first-parent --format=fuller <commit>", "preview: the commit's header and which files changed"),
                 ("git remote -v", "matches pull merges (\"Merge branch 'main' of <url>\") to origin/main in junction labels")
             ],
             [
-                ("Enter", "git diff-tree --no-commit-id -r --root --name-status <commit>", "the commit's files; --root makes it work for the first commit"),
+                ("Enter", "git diff-tree -r --root --diff-merges=first-parent --name-status <commit>", "the commit's files; --root: also the first commit, first-parent: merges too"),
                 ("t", "git tag <name> <commit>", "tag the selected commit")
             ]),
 
         new (Shortcuts.Area.Files, "commit files",
             [
-                ("git show --format= <commit> -- <file> | delta", "preview: that file's change in the commit (--format= drops the header)"),
+                ("git show --format= --diff-merges=first-parent <commit> -- <file> | delta", "preview: that file's change (a merge: compared with the branch it went into)"),
                 ("git show --format= -M <commit> -- <old> <new> | delta", "for a renamed file: both names, so git sees the rename")
             ],
             []),

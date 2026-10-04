@@ -30,7 +30,7 @@ public static class PreviewRenderer
             // Same color as the hashes in the log
             ProcessResult r = await ProcessRunner.RunAsync (
                 "git",
-                ["-c", $"color.diff.commit={Theme.Hash}", "show", "--stat", "--format=fuller", "--color=always", summary.Hash],
+                ["-c", $"color.diff.commit={Theme.Hash}", "show", "--stat", "--diff-merges=first-parent", "--format=fuller", "--color=always", summary.Hash],
                 ct: ct);
             return r.Ok ? r.Text : r.StdErr;
         }
@@ -151,8 +151,9 @@ public static class PreviewRenderer
 
     private static string[] DiffArgs (PreviewTarget target) => target switch
     {
-        PreviewTarget.CommitFile { OrigPath: { } orig } c => ["show", "--format=", "-M", c.Hash, "--", orig, c.Path],
-        PreviewTarget.CommitFile c => ["show", "--format=", c.Hash, "--", c.Path],
+        // --diff-merges=first-parent: for a merge commit, the change compared with the branch it was merged into
+        PreviewTarget.CommitFile { OrigPath: { } orig } c => ["show", "--format=", "--diff-merges=first-parent", "-M", c.Hash, "--", orig, c.Path],
+        PreviewTarget.CommitFile c => ["show", "--format=", "--diff-merges=first-parent", c.Hash, "--", c.Path],
         PreviewTarget.Unstaged u => ["diff", "--", u.Path],
         PreviewTarget.StagedAll => ["diff", "--cached"],
         PreviewTarget.Staged { OrigPath: { } orig } s => ["diff", "--cached", "-M", "--", orig, s.Path],

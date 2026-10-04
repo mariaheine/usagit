@@ -401,7 +401,8 @@ Q += rzeka.Shuttle<CommitFilesRequest, CommitFilesResponse> (
         .Select (req => Observable.FromAsync (async ct =>
         {
             ProcessResult r = await ProcessRunner.RunAsync (
-                "git", ["diff-tree", "--no-commit-id", "-r", "--root", "--name-status", "-z", req.Hash], ct: ct);
+                // --diff-merges=first-parent: a merge commit lists what it brought into its branch (without it: nothing)
+                "git", ["diff-tree", "--no-commit-id", "-r", "--root", "--diff-merges=first-parent", "--name-status", "-z", req.Hash], ct: ct);
             return new CommitFilesResponse (req, r.Ok, r.Ok ? ChangedFile.ParseDiffTree (req.Hash, r.Text) : []);
         }))
         .Switch ()
@@ -568,6 +569,17 @@ Q += rzeka.Strand (
 
 // ── Graph reload ────────────────────────────────────────────────────────────
 
+// Changes made outside usagit (another terminal, your editor, an IDE) → RepoChanged
+Q += rzeka.Strand (window, RepoWatcher.Changes ());
+
+// Commits, branches or tags changed outside usagit → reload the graph
+Q += rzeka.Loom<RepoChanged, GraphRequest> (
+    graphList,
+    changes => changes
+        .Where (c => c.History)
+        .Select (_ => new GraphRequest ())
+);
+
 // A commit or amend went through → reload the graph
 Q += rzeka.Loom<GitActionResponse, GraphRequest> (
     graphList,
@@ -588,20 +600,26 @@ Q += rzeka.Shuttle<GraphRequest, GraphResponse> (
         .Switch ()
 );
 
-// GraphResponse → graph list, with a pending jump's commit or the newest commit selected
+// GraphResponse → graph list, keeping the selected commit (or selecting a pending jump's commit)
 Q += rzeka.Weave<GraphResponse> (
     graphList,
     responses => responses.Subscribe (r =>
     {
+        string? selectedHash = graphList.SelectedItem is int old && old < graphLines.Count ? HashOf (graphLines[old]) : null;
         graphAnsi = r.Ansi;
         graphLines = AnsiParser.Strip (graphAnsi).Split ('\n').ToList ();
-        graphList.SetAnsi (graphAnsi);
+        graphList.SetAnsi (graphAnsi, keepScroll: true);
         graphList.SelectedItem = null;
 
-        // A jump waiting for this reload (e.g. the commit just made), otherwise the newest commit
-        int jumpRow = pendingJump is { } hash ? RowOf (hash) : -1;
+        // A jump waiting for this reload (e.g. the commit just made), otherwise stay on the same commit
+        // (reloads also happen on their own now, after outside changes), otherwise the newest commit
+        int row = pendingJump is { } hash ? RowOf (hash) : -1;
+        if (row < 0 && selectedHash is not null)
+        {
+            row = RowOf (selectedHash);
+        }
         pendingJump = null;
-        graphList.SelectedItem = jumpRow >= 0 ? jumpRow : 0;
+        graphList.SelectedItem = row >= 0 ? row : 0;
     })
 );
 

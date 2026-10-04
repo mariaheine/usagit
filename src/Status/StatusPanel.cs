@@ -24,6 +24,12 @@ public static class StatusPanel
                 .Select (_ => new StatusRequest ())
         );
 
+        // Something changed outside usagit (a saved file, staging elsewhere, a commit…) → refresh
+        Q += rzeka.Loom<RepoChanged, StatusRequest> (
+            list,
+            changes => changes.Select (_ => new StatusRequest ())
+        );
+
         // A git action finished → refresh
         Q += rzeka.Loom<GitActionResponse, StatusRequest> (
             list,

@@ -35,6 +35,10 @@ public static class BranchPanel
                 .Where (v => v.View == AppView.Branches)
                 .Select (_ => new BranchesRequest ())
         );
+        Q += rzeka.Loom<RepoChanged, BranchesRequest> (
+            list,
+            changes => changes.Where (c => c.History).Select (_ => new BranchesRequest ())
+        );
         Q += rzeka.Loom<GitActionResponse, BranchesRequest> (
             list,
             done => done.Select (_ => new BranchesRequest ())

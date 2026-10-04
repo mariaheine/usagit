@@ -13,12 +13,23 @@ public static class PreviewPanel
     {
         CollectibleDisposable Q = new ();
 
+        // What the panel should show: the latest request that isn't just a re-render. A resize re-render can be built
+        // from an older response (e.g. the commit summary still on screen while a file's diff is already on its way),
+        // so it renders this instead of its own, possibly outdated, target.
+        PreviewTarget? current = null;
+
         // PreviewRequest → git (+ delta) → PreviewResponse
         Q += rzeka.Shuttle<PreviewRequest, PreviewResponse> (
             preview,
             reqs => reqs
                 .Select (req =>
                 {
+                    if (!req.IsRefresh)
+                    {
+                        current = req.Target;
+                    }
+                    PreviewTarget target = req.IsRefresh && current is not null ? current : req.Target;
+
                     // Read the size here, on the UI thread. One column is left free for the scrollbar.
                     int width = Math.Max (preview.Viewport.Width - 1, 20);
                     int height = preview.Viewport.Height;
@@ -27,7 +38,7 @@ public static class PreviewPanel
                     {
                         try
                         {
-                            string ansi = await PreviewRenderer.RenderAsync (req.Target, width, height, ct);
+                            string ansi = await PreviewRenderer.RenderAsync (target, width, height, ct);
                             return new PreviewResponse (req, true, ansi);
                         }
                         catch (Exception ex) when (ex is not OperationCanceledException)
