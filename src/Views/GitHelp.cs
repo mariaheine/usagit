@@ -24,6 +24,8 @@ public static class GitHelp
             [
                 ("git rev-parse, git config, git remote …", "small questions usagit asks along the way"),
                 ("GIT_TERMINAL_PROMPT=0", "set for every git command, so git fails with a message instead of stopping for a password"),
+                ("GIT_OPTIONAL_LOCKS=0", "set too: read-only commands like git status never lock the index, so they can't block a git add"),
+                ("", "(if another program holds .git/index.lock, actions retry for about a second before showing an error)"),
                 ("delta, git-graph, chafa", "not git, but the tools drawing diffs, the log and Usagi")
             ],
             [
