@@ -115,7 +115,7 @@ FrameView right = new ()
     Height = Dim.Fill (HintHeight)
 };
 
-AppView[] menuViews = [AppView.Status, AppView.Commit, AppView.Log, AppView.Tags, AppView.Branches, AppView.Files];
+AppView[] menuViews = [AppView.Status, AppView.Commit, AppView.Log, AppView.Tags, AppView.Branches, AppView.Stash, AppView.Files];
 AnsiListView menu = new ()
 {
     Width = Dim.Fill (),
@@ -193,7 +193,20 @@ AnsiListView historyList = new ()
 filesPanel.Add (searchLabel, searchField, repoFilesList, historyList);
 string? historyTitle = null;
 
-middle.Add (statusList, commitList, graphList, fileList, tagList, branchList, filesPanel);
+// The stash view: the stash list, or an opened stash's files in its place
+View stashView = new ()
+{
+    Width = Dim.Fill (),
+    Height = Dim.Fill (),
+    Visible = false,
+    CanFocus = true
+};
+AnsiListView stashList = new () { Width = Dim.Fill (), Height = Dim.Fill () };
+AnsiListView stashFileList = new () { Width = Dim.Fill (), Height = Dim.Fill (), Visible = false };
+stashView.Add (stashList, stashFileList);
+string? stashTitle = null;
+
+middle.Add (statusList, commitList, graphList, fileList, tagList, branchList, stashView, filesPanel);
 
 AnsiView preview = new ()
 {
@@ -230,12 +243,22 @@ preview.ScrollFrom (tagList);
 preview.ScrollFrom (branchList);
 preview.ScrollFrom (repoFilesList);
 preview.ScrollFrom (historyList);
+preview.ScrollFrom (stashList);
+preview.ScrollFrom (stashFileList);
 
 Q += GitActions.Bind (rzeka, window, app);
 Q += StatusPanel.Bind (rzeka, statusList, app);
 Q += CommitPanel.Bind (rzeka, commitList, commitOptions, app);
 Q += TagPanel.Bind (rzeka, tagList, app);
 Q += BranchPanel.Bind (rzeka, branchList, app);
+Q += StashPanel.Bind (rzeka, stashList, stashFileList, app, title =>
+{
+    stashTitle = title;
+    if (Shown (stashView))
+    {
+        middle.Title = title ?? "stash";
+    }
+});
 Q += FilesPanel.Bind (rzeka, searchField, repoFilesList, app, () => menu.SetFocus ());
 Q += FileHistoryPanel.Bind (
     rzeka,
@@ -287,6 +310,7 @@ Q += rzeka.Weave<ViewSelected, CommitOpened> (
             tagList.Visible = view == AppView.Tags;
             branchList.Visible = view == AppView.Branches;
             filesPanel.Visible = view == AppView.Files;
+            stashView.Visible = view == AppView.Stash;
             graphList.Visible = view == AppView.Log && hash is null;
             fileList.Visible = view == AppView.Log && hash is not null;
 
@@ -309,6 +333,7 @@ Q += rzeka.Weave<ViewSelected, CommitOpened> (
                 AppView.Tags => "tags",
                 AppView.Branches => "branches",
                 AppView.Files => historyTitle ?? "files",
+                AppView.Stash => stashTitle ?? "stash",
                 _ => hash is null ? "log" : filesTitle
             };
 
@@ -348,6 +373,7 @@ void FocusSelectedList ()
         AppView.Tags => tagList,
         AppView.Branches => branchList,
         AppView.Files => historyList.Visible ? historyList : searchField,
+        AppView.Stash => stashFileList.Visible ? stashFileList : stashList,
         _ => fileList.Visible ? fileList : graphList
     };
     if (Shown (target))
@@ -384,7 +410,7 @@ statusList.KeyDown += (_, key) =>
     }
 };
 
-foreach (View list in new View[] { statusList, commitList, graphList, tagList, branchList })
+foreach (View list in new View[] { statusList, commitList, graphList, tagList, branchList, stashList })
 {
     list.KeyDown += (_, key) =>
     {
@@ -533,11 +559,13 @@ Shortcuts.Area FocusedArea () =>
     : tagList.HasFocus ? Shortcuts.Area.Tags
     : branchList.HasFocus ? Shortcuts.Area.Branches
     : historyList.HasFocus ? Shortcuts.Area.FileHistory
+    : stashList.HasFocus ? Shortcuts.Area.Stash
+    : stashFileList.HasFocus ? Shortcuts.Area.StashFiles
     : searchField.HasFocus || repoFilesList.HasFocus ? Shortcuts.Area.RepoFiles
     : preview.HasFocus ? Shortcuts.Area.Preview
     : Shortcuts.Area.Menu;
 
-foreach (View view in new View[] { menu, statusList, commitList, graphList, fileList, tagList, branchList, searchField, repoFilesList, historyList, preview })
+foreach (View view in new View[] { menu, statusList, commitList, graphList, fileList, tagList, branchList, searchField, repoFilesList, historyList, stashList, stashFileList, preview })
 {
     view.HasFocusChanged += (_, _) => hintBar.SetAnsi (Shortcuts.Hint (FocusedArea ()));
 }

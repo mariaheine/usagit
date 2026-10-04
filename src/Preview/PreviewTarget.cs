@@ -24,6 +24,12 @@ public abstract record PreviewTarget
     /// <summary>A tag: its commit, its message if annotated, and the commits since the previous tag.</summary>
     public sealed record TagSummary (string Name) : PreviewTarget;
 
+    /// <summary>A whole stash: its name and branch, then everything in it (untracked files included) as a diff.</summary>
+    public sealed record StashSummary (string Hash, string Title, string Branch) : PreviewTarget;
+
+    /// <summary>One file in a stash: tracked ones against where the stash was made, untracked ones from hash^3.</summary>
+    public sealed record StashFileDiff (string Hash, string Path, bool IsUntracked) : PreviewTarget;
+
     /// <summary>Commit header and changed-file stats.</summary>
     public sealed record CommitSummary (string Hash) : PreviewTarget;
 

@@ -99,6 +99,17 @@ public static class StatusPanel
                 .Select (k => new StatusActionRequested (k.Action!.Value, k.Row!))
         );
 
+        // s → the stash popup (this file, or everything) → StashConfirmed (StashPanel runs it)
+        Q += rzeka.Strand (
+            list,
+            Observable.FromEventPattern<Key> (h => list.KeyDown += h, h => list.KeyDown -= h)
+                .Where (e => e.EventArgs == Key.S)
+                .Do (e => e.EventArgs.Handled = true)
+                .Select (_ => StashDialogs.Push (app, list.SelectedRow))
+                .Where (confirmed => confirmed is not null)
+                .Select (confirmed => confirmed!)
+        );
+
         // StatusActionRequested → the git command for it
         Q += rzeka.Loom<StatusActionRequested, GitActionRequest> (
             list,

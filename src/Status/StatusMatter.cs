@@ -1,6 +1,6 @@
 namespace Usagit;
 
-public enum AppView { Status, Commit, Log, Tags, Branches, Files }
+public enum AppView { Status, Commit, Log, Tags, Branches, Stash, Files }
 
 /// <summary>Which view the middle panel shows. Single writer: the menu.</summary>
 [HasState]
