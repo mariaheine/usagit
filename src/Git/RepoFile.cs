@@ -106,3 +106,39 @@ public sealed record RepoFile (string Path, TrackState State)
         return q < query.Length ? null : (score - text.Length / 10, positions);
     }
 }
+
+/// <summary>One commit in a file's history, with the file's name at that commit (it may have been renamed since).</summary>
+public sealed record HistoryEntry (string Hash, string Subject, string Date, string Author, string Path, string? OrigPath)
+{
+    /// <summary>The git log format <see cref="Parse"/> reads: each commit starts with \x01, fields separated by NUL.</summary>
+    public const string Format = "%x01%h%x00%s%x00%cr%x00%an";
+
+    /// <summary>
+    ///     Parses `git log --follow --name-status --format=Format -- path`: the commit line, then the file's status line
+    ///     ("M\tpath", or "R100\told\tnew" for a rename). Without a status line (a folder), the path stays as asked.
+    /// </summary>
+    public static List<HistoryEntry> Parse (string raw, string path)
+    {
+        List<HistoryEntry> entries = [];
+        foreach (string chunk in raw.Split ('\x01', StringSplitOptions.RemoveEmptyEntries))
+        {
+            string[] lines = chunk.Split ('\n');
+            string[] f = lines[0].Split ('\0');
+            if (f.Length < 4)
+            {
+                continue;
+            }
+
+            string at = path;
+            string? orig = null;
+            string? status = lines.Skip (1).FirstOrDefault (l => l.Contains ('\t'));
+            if (status is not null)
+            {
+                string[] s = status.Split ('\t');
+                (at, orig) = s[0].StartsWith ('R') || s[0].StartsWith ('C') ? (s[^1], s[1]) : (s[^1], null);
+            }
+            entries.Add (new HistoryEntry (f[0], f[1], f[2], f[3], at, orig));
+        }
+        return entries;
+    }
+}

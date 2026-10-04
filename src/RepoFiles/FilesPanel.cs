@@ -162,17 +162,28 @@ public static class FilesPanel
                 .Select (e => new RepoFileSelected (FileAt (e.EventArgs.NewValue)))
         );
 
-        Q += rzeka.Loom<RepoFileSelected, ViewSelected, PreviewRequest> (
+        // While the files list is showing (not a file's history)
+        Q += rzeka.Loom<RepoFileSelected, ViewSelected, FileHistoryOpened, PreviewRequest> (
             list,
-            (selected, views) => selected
-                .CombineLatestMatter (views)
-                .Where (t => t.Item2.View == AppView.Files)
+            (selected, views, history) => selected
+                .CombineLatestMatter (views, history)
+                .Where (t => t.Item2.View == AppView.Files && t.Item3.Path is null)
                 .Select (t => new PreviewRequest (t.Item1.File is { } f
                     ? new PreviewTarget.RepoFileInfo (f.Path, f.State)
                     : new PreviewTarget.Message ("no file selected: type to search")))
         );
 
         // ── Actions ─────────────────────────────────────────────────────────
+
+        // Enter on a tracked file or folder → its history
+        Q += rzeka.Strand (
+            list,
+            Observable.FromEventPattern<CommandEventArgs> (h => list.Accepting += h, h => list.Accepting -= h)
+                .Do (e => e.EventArgs.Handled = true)
+                .Select (_ => FileAt (list.SelectedItem))
+                .Where (f => f is not null && HasHistory (app, f))
+                .Select (f => new FileHistoryOpenRequested (f!.Path))
+        );
 
         Key[] actionKeys = [Key.U, Key.I, Key.A, Key.U.WithShift];
         Q += rzeka.Strand (
@@ -194,6 +205,16 @@ public static class FilesPanel
         );
 
         return Q;
+    }
+
+    private static bool HasHistory (IApplication app, RepoFile file)
+    {
+        if (file.State is TrackState.Tracked or TrackState.TrackedButIgnored)
+        {
+            return true;
+        }
+        MessageBox.Query (app, "history", $"{file.Path} isn't tracked, so git has no history for it.", "OK");
+        return false;
     }
 
     /// <summary>The files matching the query, best first (in path order when there's no query).</summary>

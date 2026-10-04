@@ -183,7 +183,15 @@ AnsiListView repoFilesList = new ()
     Width = Dim.Fill (),
     Height = Dim.Fill ()
 };
-filesPanel.Add (searchLabel, searchField, repoFilesList);
+// A file's history takes the list's place (Enter on a file)
+AnsiListView historyList = new ()
+{
+    Width = Dim.Fill (),
+    Height = Dim.Fill (),
+    Visible = false
+};
+filesPanel.Add (searchLabel, searchField, repoFilesList, historyList);
+string? historyTitle = null;
 
 middle.Add (statusList, commitList, graphList, fileList, tagList, branchList, filesPanel);
 
@@ -221,6 +229,7 @@ preview.ScrollFrom (commitList);
 preview.ScrollFrom (tagList);
 preview.ScrollFrom (branchList);
 preview.ScrollFrom (repoFilesList);
+preview.ScrollFrom (historyList);
 
 Q += GitActions.Bind (rzeka, window, app);
 Q += StatusPanel.Bind (rzeka, statusList, app);
@@ -228,6 +237,25 @@ Q += CommitPanel.Bind (rzeka, commitList, commitOptions, app);
 Q += TagPanel.Bind (rzeka, tagList, app);
 Q += BranchPanel.Bind (rzeka, branchList, app);
 Q += FilesPanel.Bind (rzeka, searchField, repoFilesList, app, () => menu.SetFocus ());
+Q += FileHistoryPanel.Bind (
+    rzeka,
+    historyList,
+    [searchLabel, searchField, repoFilesList],
+    title =>
+    {
+        historyTitle = title;
+        if (Shown (filesPanel))
+        {
+            middle.Title = title ?? "files";
+        }
+    },
+    () =>
+    {
+        if (Shown (filesPanel))
+        {
+            repoFilesList.SetFocus ();
+        }
+    });
 
 // ── Menu and layout ─────────────────────────────────────────────────────────
 
@@ -280,7 +308,7 @@ Q += rzeka.Weave<ViewSelected, CommitOpened> (
                 AppView.Commit => "commit",
                 AppView.Tags => "tags",
                 AppView.Branches => "branches",
-                AppView.Files => "files",
+                AppView.Files => historyTitle ?? "files",
                 _ => hash is null ? "log" : filesTitle
             };
 
@@ -319,7 +347,7 @@ void FocusSelectedList ()
         AppView.Commit => commitList,
         AppView.Tags => tagList,
         AppView.Branches => branchList,
-        AppView.Files => searchField,
+        AppView.Files => historyList.Visible ? historyList : searchField,
         _ => fileList.Visible ? fileList : graphList
     };
     if (Shown (target))
@@ -504,11 +532,12 @@ Shortcuts.Area FocusedArea () =>
     : fileList.HasFocus ? Shortcuts.Area.Files
     : tagList.HasFocus ? Shortcuts.Area.Tags
     : branchList.HasFocus ? Shortcuts.Area.Branches
+    : historyList.HasFocus ? Shortcuts.Area.FileHistory
     : searchField.HasFocus || repoFilesList.HasFocus ? Shortcuts.Area.RepoFiles
     : preview.HasFocus ? Shortcuts.Area.Preview
     : Shortcuts.Area.Menu;
 
-foreach (View view in new View[] { menu, statusList, commitList, graphList, fileList, tagList, branchList, searchField, repoFilesList, preview })
+foreach (View view in new View[] { menu, statusList, commitList, graphList, fileList, tagList, branchList, searchField, repoFilesList, historyList, preview })
 {
     view.HasFocusChanged += (_, _) => hintBar.SetAnsi (Shortcuts.Hint (FocusedArea ()));
 }

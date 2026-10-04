@@ -7,7 +7,7 @@ namespace Usagit;
 /// </summary>
 public static class Shortcuts
 {
-    public enum Area { Menu, Status, Commit, Log, Files, Tags, Branches, RepoFiles, Preview }
+    public enum Area { Menu, Status, Commit, Log, Files, Tags, Branches, RepoFiles, FileHistory, Preview }
 
     private static readonly (Area Area, string Title, (string Key, string Does)[] Keys)[] Table =
     [
@@ -19,8 +19,9 @@ public static class Shortcuts
         (Area.Tags, "tags", [("Enter", "new tag / show in log"), ("p", "push"), ("d", "delete"), ("⇧↑↓", "scroll"), ("← Esc", "menu")]),
         (Area.Branches, "branches", [("Enter", "switch"), ("n", "new"), ("R", "rename"), ("d", "delete"), ("m", "merge into current"), ("u", "update from"),
             ("p", "push"), ("f", "fetch"), ("c", "clean up merged"), ("g", "show in log"), ("← Esc", "menu")]),
-        (Area.RepoFiles, "files", [("type", "search"), ("↓ Enter", "into the list"), ("u", "untrack"), ("i", "ignore + untrack"),
+        (Area.RepoFiles, "files", [("type", "search"), ("↓ Enter", "into the list / history"), ("u", "untrack"), ("i", "ignore + untrack"),
             ("a", "track"), ("U", "untrack all ⚠"), ("Esc", "search"), ("←", "menu")]),
+        (Area.FileHistory, "file history", [("↑↓", "choose commit"), ("Enter", "show in log"), ("⇧↑↓", "scroll diff"), ("← Esc", "back to files")]),
         (Area.Preview, "preview", [("↑↓ PgUp PgDn", "scroll"), ("Home End", "top / bottom"), ("mouse wheel", "scroll")])
     ];
 

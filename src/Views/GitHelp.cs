@@ -137,7 +137,19 @@ public static class GitHelp
                 ("i", "git rm --cached -r -q -- <path>", "… untrack it, if it's tracked"),
                 ("i", "git add -- .gitignore", "… and stage the new rule"),
                 ("a", "git add -f -- <path>", "track an ignored file anyway (-f), or git add for an untracked one"),
-                ("U", "git rm --cached -q -- <every tracked but ignored file>", null)
+                ("U", "git rm --cached -q -- <every tracked but ignored file>", null),
+                ("Enter", "(the file's history)", null)
+            ]),
+
+        new (Shortcuts.Area.FileHistory, "file history",
+            [
+                ("git log --follow --name-status -- <file>", "every commit that changed it; --follow keeps going across renames"),
+                ("", "(--name-status gives the file's name at each commit, so commits from before a rename still work)"),
+                ("git log -- <folder>", "for a folder: every commit touching anything in it"),
+                ("git show --format= --diff-merges=first-parent <commit> -- <file> | delta", "preview: what that commit changed in the file")
+            ],
+            [
+                ("Enter", "(show the commit in the log)", null)
             ]),
 
         new (Shortcuts.Area.Preview, "preview",
