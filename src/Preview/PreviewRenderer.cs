@@ -15,6 +15,14 @@ public static class PreviewRenderer
             return message.Text;
         }
 
+        if (target is PreviewTarget.StashSummary stash)
+        {
+            const string reset = "\x1b[0m", bold = "\x1b[1m", dim = "\x1b[2m";
+            string header = $"{bold}{stash.Title}{reset}\n{dim}stashed on {stash.Branch}{reset}\n";
+            ProcessResult patch = await ProcessRunner.RunAsync ("git", ["stash", "show", "-p", "--include-untracked", stash.Hash], ct: ct);
+            return header + (patch.StdOut.Length == 0 ? $"\n{dim}(empty){reset}" : await DeltaAsync (patch.StdOut, width, ct));
+        }
+
         if (target is PreviewTarget.RepoFileInfo file)
         {
             return await RepoFileInfoAsync (file, ct);
@@ -228,6 +236,9 @@ public static class PreviewRenderer
         PreviewTarget.CommitFile c => ["show", "--format=", "--diff-merges=first-parent", c.Hash, "--", c.Path],
         PreviewTarget.Unstaged u => ["diff", "--", u.Path],
         PreviewTarget.StagedAll => ["diff", "--cached"],
+        // A stash commit's first parent is where it was made; untracked files sit in the third parent as an added commit
+        PreviewTarget.StashFileDiff { IsUntracked: true } f => ["show", "--format=", $"{f.Hash}^3", "--", f.Path],
+        PreviewTarget.StashFileDiff f => ["diff", $"{f.Hash}^1", f.Hash, "--", f.Path],
         PreviewTarget.Staged { OrigPath: { } orig } s => ["diff", "--cached", "-M", "--", orig, s.Path],
         PreviewTarget.Staged s => ["diff", "--cached", "--", s.Path],
         PreviewTarget.Untracked n => ["diff", "--no-index", "--", "/dev/null", n.Path],

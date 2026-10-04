@@ -47,7 +47,8 @@ public static class GitHelp
                 ("Space", "git restore --staged -- <file>", "unstage a staged file (the changes stay in the file)"),
                 ("r", "git restore -- <file>", "throw away unstaged changes"),
                 ("r", "git clean -f -- <file>", "delete an untracked file"),
-                ("c", "(to the commit view)", null)
+                ("c", "(to the commit view)", null),
+                ("s", "git stash push --include-untracked [-m \"<name>\"] [-- <file>]", "this file or everything; untracked files go along")
             ]),
 
         new (Shortcuts.Area.Commit, "commit",
@@ -120,6 +121,31 @@ public static class GitHelp
                 ("p", "git push -u origin <branch>", "-u remembers origin/<branch> as its upstream"),
                 ("f", "git fetch --all --prune", "--prune forgets remote branches that were deleted there"),
                 ("c", "git branch -d <branch>", "for each ticked branch")
+            ]),
+
+        new (Shortcuts.Area.Stash, "stash",
+            [
+                ("git stash list", "the stack: stash@{0} is the newest; the numbers shift when one is dropped"),
+                ("git stash show -p --include-untracked <stash> | delta", "preview: everything in the stash"),
+                ("", "(usagit uses each stash's commit hash for previews and restores, so a shifting number can't hit the wrong one)")
+            ],
+            [
+                ("a", "git stash apply stash@{n}", "bring it back, it stays on the list"),
+                ("p", "git stash pop stash@{n}", "bring it back and remove it (kept if it conflicts)"),
+                ("d", "git stash drop stash@{n}", "throw it away"),
+                ("b", "git stash branch <name> stash@{n}", "a new branch from where it was made, with the stash applied")
+            ]),
+
+        new (Shortcuts.Area.StashFiles, "stash files",
+            [
+                ("git stash show --name-status <stash>", "the tracked files in it"),
+                ("git ls-tree -r --name-only <stash>^3", "untracked files: a stash keeps them in its third parent (^3)"),
+                ("git diff <stash>^1 <stash> -- <file> | delta", "preview: ^1 is where the stash was made"),
+                ("git show --format= <stash>^3 -- <file> | delta", "preview of an untracked file")
+            ],
+            [
+                ("Enter r", "git restore --source=<stash> --worktree -- <file>", "back as an unstaged change; the stash keeps it too"),
+                ("Enter r", "git restore --source=<stash>^3 --worktree -- <file>", "for a file that was untracked")
             ]),
 
         new (Shortcuts.Area.RepoFiles, "files",
