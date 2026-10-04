@@ -566,14 +566,16 @@ rzeka.Dispose ();
 devServer.Dispose ();
 #endif
 
+// The hash right after the graph drawing (labels later in the line can contain hex-looking branch names)
 static string? HashOf (string line)
 {
-    Match m = Regex.Match (line, @"\b[0-9a-f]{7,40}\b");
-    return m.Success ? m.Value : null;
+    Match m = Regex.Match (line, @"^[\u2500-\u257F●○<> ]*([0-9a-f]{7,40})\b");
+    return m.Success ? m.Groups[1].Value : null;
 }
 
-// Our own colors on top of git-graph's: neon green hashes, soft yellow branches, soft pink tags
-static string ColorGraph (string graph) => RecolorTags (RecolorBranches (RecolorHashes (graph)));
+// Our own colors on top of git-graph's: neon green hashes, soft yellow branches, soft pink tags,
+// then "from » to" labels on the junction rows
+static string ColorGraph (string graph) => GraphJunctions.Label (RecolorTags (RecolorBranches (RecolorHashes (graph))));
 
 // The (…) right after a hash lists the branches, each name colored by git-graph's model. HEAD -> and the main branches
 // (main/master/trunk, also as origin/main) keep their colors, every other branch gets the branch color. Only this group

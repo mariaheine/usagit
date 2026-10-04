@@ -24,6 +24,9 @@ public static class Theme
     // Commit hashes in the log and the preview's "commit …" line ("brightyellow" works for git too, but not for Sgr)
     public const string Hash = Header;
 
+    // main/master/trunk in junction labels: the blue git-graph gives them in the log
+    public const string MainBranchColor = "#5c5cff";
+
     // Branch names in the log other than main/master/trunk: the same soft yellow as the unstaged letters
     public const string BranchColor = UnstagedColor;
 
@@ -37,11 +40,21 @@ public static class Theme
     // public const string UnstagedColor = "#ff5f87";   // red, like `git status`
 
     /// <summary>"#00ff41" → the ANSI code that sets that text color, "\e[38;2;0;255;65m".</summary>
-    public static string Sgr (string hex)
+    public static string Sgr (string hex) => Sgr (new Color (hex));
+
+    public static string Sgr (Color c) => $"\x1b[38;2;{c.R};{c.G};{c.B}m";
+
+    // How far the junction labels in the log fade towards the background (0 = full color, 1 = invisible)
+    public const double JunctionDim = 0.45;
+
+    /// <summary>A quieter version of a color: mixed with the app background by <paramref name="amount"/>.</summary>
+    public static Color Dimmed (Color c, double amount)
     {
-        Color c = new (hex);
-        return $"\x1b[38;2;{c.R};{c.G};{c.B}m";
+        int Mix (int from, int to) => (int)Math.Round (from + (to - from) * amount);
+        return new Color (Mix (c.R, Background.R), Mix (c.G, Background.G), Mix (c.B, Background.B));
     }
+
+    public static Color Dimmed (string hex, double amount) => Dimmed (new Color (hex), amount);
 
     // delta line backgrounds: a soft green/red tint of Background, stronger for the changed words
     public const string Added = "#2d3a2d";
