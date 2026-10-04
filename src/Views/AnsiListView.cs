@@ -35,6 +35,9 @@ public class AnsiListView : AnsiView
     /// <summary>Raised when the selected row changes.</summary>
     public event EventHandler<ValueChangedEventArgs<int?>>? ValueChanged;
 
+    /// <summary>Rows the selection may land on, e.g. not group headings. Null means every row.</summary>
+    public Func<int, bool>? IsSelectable { get; set; }
+
     /// <summary>Index of the selected row, or null when nothing is selected.</summary>
     public int? SelectedItem
     {
@@ -57,8 +60,39 @@ public class AnsiListView : AnsiView
 
     private bool MoveSelection (int delta)
     {
-        SelectedItem = (SelectedItem ?? 0) + delta;
+        int target = Math.Clamp ((SelectedItem ?? 0) + delta, 0, Math.Max (Lines.Count - 1, 0));
+        SelectedItem = NearestSelectable (target, Math.Sign (delta)) ?? SelectedItem;
         return true;
+    }
+
+    /// <summary>
+    ///     The selectable row closest to <paramref name="index"/>, looking in <paramref name="direction"/> first
+    ///     (1 = down, -1 = up), then the other way. Null when no row is selectable.
+    /// </summary>
+    public int? NearestSelectable (int index, int direction = 1)
+    {
+        if (Lines.Count == 0)
+        {
+            return null;
+        }
+
+        index = Math.Clamp (index, 0, Lines.Count - 1);
+        int step = direction < 0 ? -1 : 1;
+        for (int i = index; i >= 0 && i < Lines.Count; i += step)
+        {
+            if (IsSelectable?.Invoke (i) ?? true)
+            {
+                return i;
+            }
+        }
+        for (int i = index - step; i >= 0 && i < Lines.Count; i -= step)
+        {
+            if (IsSelectable?.Invoke (i) ?? true)
+            {
+                return i;
+            }
+        }
+        return null;
     }
 
     private void EnsureSelectedVisible ()
@@ -90,7 +124,7 @@ public class AnsiListView : AnsiView
         if (mouse.Position is { } position)
         {
             int row = Viewport.Y + position.Y;
-            if (row < Lines.Count)
+            if (row < Lines.Count && (IsSelectable?.Invoke (row) ?? true))
             {
                 SelectedItem = row;
                 if (doubleClick)

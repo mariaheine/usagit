@@ -32,9 +32,15 @@ public static class ProcessRunner
         {
             psi.ArgumentList.Add (a);
         }
+        GitEnvironment.Apply (psi);
 
         using Process proc = Process.Start (psi) ?? throw new InvalidOperationException ($"could not start {file}");
-        using var _ = ct.Register (() => { try { proc.Kill (true); } catch { } });
+        // Cancelling can happen on the UI thread (a newer preview replaces this one), so the kill runs in the background.
+        // Plain Kill(), not Kill(true): killing the whole tree makes .NET read /proc, which can block.
+        using var _ = ct.Register (() => Task.Run (() =>
+        {
+            try { proc.Kill (); } catch { }
+        }));
 
         // Start reading before writing stdin, otherwise both sides can wait on full pipes forever
         Task<byte[]> stdout = ReadAllAsync (proc.StandardOutput.BaseStream, ct);

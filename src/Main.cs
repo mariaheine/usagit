@@ -11,8 +11,9 @@ using Rzeka.Dev;
 #endif
 using IApplication app = Application.Create ();
 
-string graphAnsi = RecolorHashes (RunGitGraph ().TrimEnd ('\n'));
+string graphAnsi = ColorGraph (RunGitGraph ().TrimEnd ('\n'));
 List<string> graphLines = AnsiParser.Strip (graphAnsi).Split ('\n').ToList ();   // plain text, for finding the hashes
+List<CommitOption> commitOptions = CommitOption.Load ();                          // your c… aliases from git config
 app.Init ();
 
 var mainThread = new SynchronizationContextScheduler (new TuiMainThreadContext (app));
@@ -36,6 +37,7 @@ Label label = new ()
 };
 
 const int MascotHeight = 13;   // 11 rows of image + the frame's border
+const int HintHeight = 1;      // the shortcut hint bar at the bottom
 
 FrameView left = new ()
 {
@@ -43,7 +45,7 @@ FrameView left = new ()
     X = 0,
     Y = 0,
     Width = Dim.Percent (20),
-    Height = Dim.Fill (MascotHeight)     // leave room for Usagi below
+    Height = Dim.Fill (MascotHeight + HintHeight)     // leave room for Usagi and the hint bar below
 };
 
 FrameView mascot = new ()
@@ -97,11 +99,11 @@ mascot.Add (new ChafaView (Path.Combine (AppContext.BaseDirectory, "usagihappy.g
 
 FrameView middle = new ()
 {
-    Title = "files",
+    Title = "status",
     X = Pos.Right (left),
     Y = 0,
     Width = Dim.Percent (30),
-    Height = Dim.Fill ()
+    Height = Dim.Fill (HintHeight)
 };
 
 FrameView right = new ()
@@ -110,13 +112,29 @@ FrameView right = new ()
     X = Pos.Right (middle),
     Y = 0,
     Width = Dim.Fill (),      // the remaining ~50%
+    Height = Dim.Fill (HintHeight)
+};
+
+AppView[] menuViews = [AppView.Status, AppView.Commit, AppView.Log, AppView.Tags, AppView.Branches];
+AnsiListView menu = new ()
+{
+    Width = Dim.Fill (),
+    Height = Dim.Fill ()
+};
+menu.SetAnsi (string.Join ('\n', menuViews.Select (v => $" {v.ToString ().ToLowerInvariant ()}")));
+left.Add (menu);
+
+StatusListView statusList = new ()
+{
+    Width = Dim.Fill (),
     Height = Dim.Fill ()
 };
 
 AnsiListView graphList = new ()
 {
     Width = Dim.Fill (),
-    Height = Dim.Fill ()
+    Height = Dim.Fill (),
+    Visible = false
 };
 graphList.SetAnsi (graphAnsi);
 
@@ -127,7 +145,29 @@ ListView fileList = new ()
     Height = Dim.Fill (),
     Visible = false
 };
-middle.Add (graphList, fileList);
+AnsiListView commitList = new ()
+{
+    Width = Dim.Fill (),
+    Height = Dim.Fill (),
+    Visible = false
+};
+commitList.SetAnsi (string.Join ('\n', commitOptions.Select (o => o.Render ())));
+
+AnsiListView tagList = new ()
+{
+    Width = Dim.Fill (),
+    Height = Dim.Fill (),
+    Visible = false
+};
+
+AnsiListView branchList = new ()
+{
+    Width = Dim.Fill (),
+    Height = Dim.Fill (),
+    Visible = false
+};
+
+middle.Add (statusList, commitList, graphList, fileList, tagList, branchList);
 
 AnsiView preview = new ()
 {
@@ -141,11 +181,156 @@ Label heart = new () { Text = mascot.Title, X = 2, Y = 0 };     // column 2 in "
 heart.SetScheme (Theme.Accent);
 mascot.Border.GetOrCreateView ().Add (heart);
 
-window.Add (left, mascot, middle, right);
+// The bottom line: the shortcuts for whichever panel has focus
+AnsiView hintBar = new ()
+{
+    X = 0,
+    Y = Pos.AnchorEnd (HintHeight),
+    Width = Dim.Fill (),
+    Height = HintHeight,
+    CanFocus = false
+};
+hintBar.VerticalScrollBar.VisibilityMode = ScrollBarVisibilityMode.None;
+hintBar.HorizontalScrollBar.VisibilityMode = ScrollBarVisibilityMode.None;
+
+window.Add (left, mascot, middle, right, hintBar);
 
 Q += PreviewPanel.Bind (rzeka, preview);
-preview.ScrollFrom (graphList);   // Shift+arrows / Shift+PgUp/PgDn scroll the preview from the lists
+preview.ScrollFrom (statusList);  // Shift+arrows / Shift+PgUp/PgDn scroll the preview from the lists
+preview.ScrollFrom (graphList);
 preview.ScrollFrom (fileList);
+preview.ScrollFrom (commitList);
+preview.ScrollFrom (tagList);
+preview.ScrollFrom (branchList);
+
+Q += GitActions.Bind (rzeka, window, app);
+Q += StatusPanel.Bind (rzeka, statusList, app);
+Q += CommitPanel.Bind (rzeka, commitList, commitOptions, app);
+Q += TagPanel.Bind (rzeka, tagList, app);
+Q += BranchPanel.Bind (rzeka, branchList, app);
+
+// ── Menu and layout ─────────────────────────────────────────────────────────
+
+// Selection in the menu → ViewSelected (its only writer)
+Q += rzeka.Strand (
+    menu,
+    Observable.FromEventPattern<ValueChangedEventArgs<int?>> (
+            h => menu.ValueChanged += h,
+            h => menu.ValueChanged -= h)
+        .Where (e => e.EventArgs.NewValue is int)
+        .Select (e => new ViewSelected (menuViews[e.EventArgs.NewValue!.Value]))
+);
+
+// Which list the middle panel shows: the status, the graph, or an opened commit's files
+string filesTitle = "files";
+View? pendingFocus = null;
+string? filesHash = null;
+Q += rzeka.Weave<ViewSelected, CommitOpened> (
+    middle,
+    (views, opened) => views
+        .CombineLatestMatter (opened)
+        .Subscribe (t =>
+        {
+            AppView view = t.Item1.View;
+            string? hash = t.Item2.Hash;
+
+            statusList.Visible = view == AppView.Status;
+            commitList.Visible = view == AppView.Commit;
+            tagList.Visible = view == AppView.Tags;
+            branchList.Visible = view == AppView.Branches;
+            graphList.Visible = view == AppView.Log && hash is null;
+            fileList.Visible = view == AppView.Log && hash is not null;
+
+            // The graph gets half the width (the summary on the right is narrow); delta views keep the room for the diff
+            middle.Width = Dim.Percent (graphList.Visible ? 50 : 30);
+
+            if (fileList.Visible && filesHash != hash)
+            {
+                // A newly opened commit: its files are still loading, don't show the previous commit's
+                filesHash = hash;
+                commitFiles = [];
+                fileList.SetSource (new ObservableCollection<string> ());
+                filesTitle = $"files · {hash}";
+            }
+
+            middle.Title = view switch
+            {
+                AppView.Status => "status",
+                AppView.Commit => "commit",
+                AppView.Tags => "tags",
+                AppView.Branches => "branches",
+                _ => hash is null ? "log" : filesTitle
+            };
+
+            // A shortcut (like c in the status view) asked to land in the new view's list
+            if (pendingFocus is { Visible: true })
+            {
+                pendingFocus.SetFocus ();
+                pendingFocus = null;
+            }
+        })
+);
+
+// Moving between the panels: Enter or → from the menu into the list, ← or Esc from the list back to the menu
+
+// The list of the view selected in the menu, not just whichever list is visible: the switch to a newly selected view
+// happens a moment later, and a quick ↓ → shouldn't land in the old view
+void FocusSelectedList ()
+{
+    AppView view = menuViews[menu.SelectedItem ?? 0];
+    View target = view switch
+    {
+        AppView.Status => statusList,
+        AppView.Commit => commitList,
+        AppView.Tags => tagList,
+        AppView.Branches => branchList,
+        _ => fileList.Visible ? fileList : graphList
+    };
+    if (target.Visible)
+    {
+        target.SetFocus ();
+    }
+    else
+    {
+        pendingFocus = target;      // the layout Weave focuses it once it's shown
+    }
+}
+
+menu.Accepting += (_, e) =>
+{
+    e.Handled = true;
+    FocusSelectedList ();
+};
+menu.KeyDown += (_, key) =>
+{
+    if (key == Key.CursorRight)
+    {
+        key.Handled = true;
+        FocusSelectedList ();
+    }
+};
+// c in the status view → the commit list, right after staging
+statusList.KeyDown += (_, key) =>
+{
+    if (key == Key.C)
+    {
+        key.Handled = true;
+        pendingFocus = commitList;
+        menu.SelectedItem = Array.IndexOf (menuViews, AppView.Commit);
+    }
+};
+
+foreach (View list in new View[] { statusList, commitList, graphList, tagList, branchList })
+{
+    list.KeyDown += (_, key) =>
+    {
+        if (key == Key.CursorLeft || key == Key.Esc)
+        {
+            key.Handled = true;
+            menu.SetFocus ();
+        }
+    };
+}
 
 // ── Graph ───────────────────────────────────────────────────────────────────
 
@@ -162,11 +347,11 @@ Q += rzeka.Strand (
 );
 
 // While the graph is showing, preview the selected commit's summary
-Q += rzeka.Loom<CommitSelected, CommitOpened, PreviewRequest> (
+Q += rzeka.Loom<CommitSelected, CommitOpened, ViewSelected, PreviewRequest> (
     graphList,
-    (selected, opened) => selected
-        .CombineLatestMatter (opened)
-        .Where (t => t.Item2.Hash is null)
+    (selected, opened, views) => selected
+        .CombineLatestMatter (opened, views)
+        .Where (t => t.Item2.Hash is null && t.Item3.View == AppView.Log)
         .Select (t => new PreviewRequest (new PreviewTarget.CommitSummary (t.Item1.Hash)))
 );
 
@@ -191,18 +376,12 @@ Q += rzeka.Loom<CommitOpenRequested, CommitCloseRequested, CommitOpened> (
         close.Select (_ => new CommitOpened (null)))
 );
 
-// Back to the graph
+// Back to the graph (the layout Weave above swaps the lists)
 Q += rzeka.Weave<CommitOpened> (
     graphList,
     opened => opened
         .Where (o => o.Hash is null)
-        .Subscribe (_ =>
-        {
-            fileList.Visible = false;
-            graphList.Visible = true;
-            middle.Title = "log";
-            graphList.SetFocus ();
-        })
+        .Subscribe (_ => graphList.SetFocus ())
 );
 
 // ── Files of the opened commit ──────────────────────────────────────────────
@@ -237,10 +416,10 @@ Q += rzeka.Weave<CommitFilesResponse, CommitOpened> (
         .Subscribe (t =>
         {
             commitFiles = t.Item1.Files;
+            filesHash = t.Item1.Request.Hash;
+            filesTitle = $"files · {filesHash} ({commitFiles.Count})";
             fileList.SetSource (new ObservableCollection<string> (commitFiles.Select (f => f.Display)));
-            middle.Title = $"files · {t.Item1.Request.Hash} ({commitFiles.Count})";
-            graphList.Visible = false;
-            fileList.Visible = true;
+            middle.Title = filesTitle;
             fileList.SetFocus ();
             fileList.SelectedItem = null;                                // make sure the next line raises ValueChanged
             fileList.SelectedItem = commitFiles.Count > 0 ? 0 : null;
@@ -258,11 +437,14 @@ Q += rzeka.Strand (
         .Select (file => new CommitFileSelected (file!))
 );
 
-// CommitFileSelected → preview its diff
-Q += rzeka.Loom<CommitFileSelected, PreviewRequest> (
+// CommitFileSelected → preview its diff (only for the open commit, while the log view is showing)
+Q += rzeka.Loom<CommitFileSelected, CommitOpened, ViewSelected, PreviewRequest> (
     fileList,
-    selected => selected.Select (s =>
-        new PreviewRequest (new PreviewTarget.CommitFile (s.File.Hash, s.File.Path, s.File.OrigPath)))
+    (selected, opened, views) => selected
+        .CombineLatestMatter (opened, views)
+        .Where (t => t.Item3.View == AppView.Log && t.Item2.Hash == t.Item1.File.Hash)
+        .Select (t => new PreviewRequest (
+            new PreviewTarget.CommitFile (t.Item1.File.Hash, t.Item1.File.Path, t.Item1.File.OrigPath)))
 );
 
 // Esc or ← in the file list → CommitCloseRequested
@@ -276,10 +458,159 @@ Q += rzeka.Strand (
         .Select (_ => new CommitCloseRequested ())
 );
 
+// ── Shortcut hints and overview ─────────────────────────────────────────────
+
+Shortcuts.Area FocusedArea () =>
+    statusList.HasFocus ? Shortcuts.Area.Status
+    : commitList.HasFocus ? Shortcuts.Area.Commit
+    : graphList.HasFocus ? Shortcuts.Area.Log
+    : fileList.HasFocus ? Shortcuts.Area.Files
+    : tagList.HasFocus ? Shortcuts.Area.Tags
+    : branchList.HasFocus ? Shortcuts.Area.Branches
+    : preview.HasFocus ? Shortcuts.Area.Preview
+    : Shortcuts.Area.Menu;
+
+foreach (View view in new View[] { menu, statusList, commitList, graphList, fileList, tagList, branchList, preview })
+{
+    view.HasFocusChanged += (_, _) => hintBar.SetAnsi (Shortcuts.Hint (FocusedArea ()));
+}
+
+// Ctrl+D quits from anywhere, even from inside a dialog or a text field
+app.Keyboard.KeyDown += (_, key) =>
+{
+    if (key == Key.D.WithCtrl)
+    {
+        key.Handled = true;
+        app.RequestStop ();          // whatever is on top: a dialog, or the main window
+        app.RequestStop (window);    // and the main window behind a dialog
+    }
+};
+
+// ? or F1 anywhere → every shortcut at a glance
+window.KeyDown += (_, key) =>
+{
+    if (key == new Key ('?') || key == Key.F1)
+    {
+        key.Handled = true;
+        Shortcuts.ShowOverview (app);
+    }
+};
+
+// ── Jumping to a commit, tagging from the log ───────────────────────────────
+
+// Enter on a tag → close an opened commit (if any), then show the tagged commit in the graph
+Q += rzeka.Loom<CommitJumpRequested, CommitCloseRequested> (
+    graphList,
+    jumps => jumps.Select (_ => new CommitCloseRequested ())
+);
+int RowOf (string hash) => graphLines.FindIndex (line => HashOf (line) is { } h && (h.StartsWith (hash) || hash.StartsWith (h)));
+string? pendingJump = null;      // a commit the graph doesn't show yet (it reloads after committing)
+
+Q += rzeka.Weave<CommitJumpRequested> (
+    graphList,
+    jumps => jumps.Subscribe (j =>
+    {
+        int row = RowOf (j.Hash);
+        if (row >= 0)
+        {
+            graphList.SelectedItem = row;
+        }
+        else
+        {
+            pendingJump = j.Hash;           // the graph reload below selects it once it's there
+        }
+
+        if (graphList.Visible)
+        {
+            graphList.SetFocus ();          // already in the log (e.g. Enter on a junction)
+        }
+        else
+        {
+            pendingFocus = graphList;
+            menu.SelectedItem = Array.IndexOf (menuViews, AppView.Log);
+        }
+    })
+);
+
+// A commit, amend, reword or merge went through → show the new commit in the log
+Q += rzeka.Loom<GitActionResponse, CommitJumpRequested> (
+    graphList,
+    done => done
+        .Where (r => r.WasSuccessful && r.Request.Description is "commit" or "amend" or "reword" or "merge")
+        .Select (_ => new CommitJumpRequested (GitSync.Run ("rev-parse", "--short", "HEAD").Output.Trim ()))
+);
+
+// Enter on a junction row → the other end of that branch
+Q += rzeka.Strand (
+    graphList,
+    Observable.FromEventPattern<CommandEventArgs> (
+            h => graphList.Accepting += h,
+            h => graphList.Accepting -= h)
+        .Where (_ => graphList.SelectedItem is int i && HashOf (graphLines[i]) is null)
+        .Do (e => e.EventArgs.Handled = true)
+        .Select (_ => GraphJunctions.OtherEnd (graphLines, graphList.SelectedItem!.Value))
+        .Where (row => row is int r && HashOf (graphLines[r]) is not null)
+        .Select (row => new CommitJumpRequested (HashOf (graphLines[row!.Value])!))
+);
+
+// t on a commit in the graph → the new-tag dialog for that commit
+Q += rzeka.Strand (
+    graphList,
+    Observable.FromEventPattern<Key> (
+            h => graphList.KeyDown += h,
+            h => graphList.KeyDown -= h)
+        .Where (e => e.EventArgs == Key.T && graphList.SelectedItem is int i && HashOf (graphLines[i]) is not null)
+        .Do (e => e.EventArgs.Handled = true)
+        .Select (_ => TagPanel.NewTag (app, HashOf (graphLines[graphList.SelectedItem!.Value])!))
+        .Where (confirmed => confirmed is not null)
+        .Select (confirmed => confirmed!)
+);
+
+// ── Graph reload ────────────────────────────────────────────────────────────
+
+// A commit or amend went through → reload the graph
+Q += rzeka.Loom<GitActionResponse, GraphRequest> (
+    graphList,
+    done => done
+        .Where (r => r.WasSuccessful && r.Request.ChangesHistory)
+        .Select (_ => new GraphRequest ())
+);
+
+// GraphRequest → git-graph → GraphResponse
+Q += rzeka.Shuttle<GraphRequest, GraphResponse> (
+    graphList,
+    reqs => reqs
+        .Select (req => Observable.FromAsync (async ct =>
+        {
+            ProcessResult r = await ProcessRunner.RunAsync ("git-graph", GraphArgs (), ct: ct);
+            return new GraphResponse (req, r.Ok, r.Ok ? ColorGraph (r.Text.TrimEnd ('\n')) : $"git-graph failed:\n{r.StdErr}");
+        }))
+        .Switch ()
+);
+
+// GraphResponse → graph list, with a pending jump's commit or the newest commit selected
+Q += rzeka.Weave<GraphResponse> (
+    graphList,
+    responses => responses.Subscribe (r =>
+    {
+        graphAnsi = r.Ansi;
+        graphLines = AnsiParser.Strip (graphAnsi).Split ('\n').ToList ();
+        graphList.SetAnsi (graphAnsi);
+        graphList.SelectedItem = null;
+
+        // A jump waiting for this reload (e.g. the commit just made), otherwise the newest commit
+        int jumpRow = pendingJump is { } hash ? RowOf (hash) : -1;
+        pendingJump = null;
+        graphList.SelectedItem = jumpRow >= 0 ? jumpRow : 0;
+    })
+);
+
 // ── Start ───────────────────────────────────────────────────────────────────
 
-graphList.SetFocus ();        // otherwise the empty menu panel takes focus and eats the arrow keys
-graphList.SelectedItem = 0;   // after the spells are wired, so the first commit shows right away
+menu.SelectedItem = 0;        // start in the status view (after the spells are wired, so it loads right away)
+graphList.SelectedItem = 0;   // so the log has a commit ready when you switch to it
+commitList.SelectedItem = 0;
+statusList.SetFocus ();
 app.Run (window);
 
 Q.Dispose ();
@@ -288,16 +619,42 @@ rzeka.Dispose ();
 devServer.Dispose ();
 #endif
 
+// The hash right after the graph drawing (labels later in the line can contain hex-looking branch names)
 static string? HashOf (string line)
 {
-    Match m = Regex.Match (line, @"\b[0-9a-f]{7,40}\b");
-    return m.Success ? m.Value : null;
+    Match m = Regex.Match (line, @"^[\u2500-\u257F●○<> ]*([0-9a-f]{7,40})\b");
+    return m.Success ? m.Groups[1].Value : null;
 }
+
+// Our own colors on top of git-graph's: neon green hashes, soft yellow branches, soft pink tags,
+// then "from » to" labels on the junction rows
+static string ColorGraph (string graph) => GraphJunctions.Label (RecolorTags (RecolorBranches (RecolorHashes (graph))));
+
+// The (…) right after a hash lists the branches, each name colored by git-graph's model. HEAD -> and the main branches
+// (main/master/trunk, also as origin/main) keep their colors, every other branch gets the branch color. Only this group
+// is touched, so parentheses in a commit message stay as they are.
+static string RecolorBranches (string graph) =>
+    Regex.Replace (graph, @"(?<=[0-9a-f]{7,40}\x1b\[0m) \((?:[^()\n]*)\)", group =>
+        Regex.Replace (group.Value, @"\x1b\[[0-9;]*m([^\x1b]+)\x1b\[0m", name =>
+        {
+            string text = name.Groups[1].Value;
+            bool keep = text.StartsWith ("HEAD") || Regex.IsMatch (text, @"^(?:[^/]+/)?(main|master|trunk)$");
+            return keep ? name.Value : $"{Theme.Sgr (Theme.BranchColor)}{text}\x1b[0m";
+        }));
+
+// git-graph colors each tag name like its branch, e.g. [\e[38;5;12mtags/v1.0.0\e[0m, \e[38;5;12mtags/v1.1\e[0m].
+// The whole bracket, names and commas included, gets the one tag color instead.
+static string RecolorTags (string graph) =>
+    Regex.Replace (graph, @"\[(?:\x1b\[[0-9;]*m)?tags/.*?\]", m =>
+        $"{Theme.Sgr (Theme.TagColor)}{Regex.Replace (m.Value, @"\x1b\[[0-9;]*m", "")}\x1b[0m");
 
 // git-graph always draws hashes in bright yellow (38;5;11) and has no option for it. Only the code right before
 // a hash is swapped, since branch lines can be bright yellow too.
 static string RecolorHashes (string graph) =>
     Regex.Replace (graph, @"\x1b\[38;5;11m(?=[0-9a-f]{7,40}\x1b\[0m)", Theme.Sgr (Theme.Hash));
+
+// %d adds the branch and tag names next to the commits
+static string[] GraphArgs () => ["--color", "always", "--style", "double", "--wrap", "none", "--format", "%h%d %s"];
 
 static string RunGitGraph ()
 {
@@ -307,7 +664,7 @@ static string RunGitGraph ()
         RedirectStandardError = true,
         UseShellExecute = false
     };
-    foreach (string arg in new[] { "--color", "always", "--style", "double", "--wrap", "none", "--format", "%h %s" })
+    foreach (string arg in GraphArgs ())
     {
         psi.ArgumentList.Add (arg);
     }

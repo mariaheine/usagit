@@ -43,3 +43,12 @@ public sealed class CommitFileSelected (ChangedFile file) : Matter
 {
     public ChangedFile File { get; } = file;
 }
+
+/// <summary>Reload the git-graph output, e.g. after a commit.</summary>
+public sealed class GraphRequest : Request { }
+
+public sealed class GraphResponse (GraphRequest request, bool wasSuccessful, string ansi)
+    : Response<GraphRequest> (request, wasSuccessful)
+{
+    public string Ansi { get; } = ansi;
+}
