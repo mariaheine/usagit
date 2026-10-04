@@ -38,6 +38,11 @@ CollectibleDisposable Q = new ();
 using Window window = new () { Title = $"° usagit {version} °" };
 window.SetScheme (Theme.App);
 
+// The title in the neon green, drawn over the window's own title (title and border share one color, like the heart)
+Label titleLabel = new () { Text = window.Title, X = 2, Y = 0 };     // column 2 in "┌┤° usagit …"
+titleLabel.SetScheme (Theme.Accent);
+window.Border.GetOrCreateView ().Add (titleLabel);
+
 Label label = new ()
 {
     Text = "Hello, Terminal.Gui v2!",
@@ -720,7 +725,11 @@ Q += rzeka.Strand (
 // ── Graph reload ────────────────────────────────────────────────────────────
 
 // The title line: usagit's version and the branch you're on, kept current after git actions and outside changes
-void UpdateTitle () => window.Title = $"° usagit {version} · ⎇ {CurrentBranch ()} °";
+void UpdateTitle ()
+{
+    window.Title = $"° usagit {version} · ⎇ {CurrentBranch ()} °";
+    titleLabel.Text = window.Title;           // the green copy on top
+}
 UpdateTitle ();
 Q += rzeka.Weave<GitActionResponse> (window, done => done.Subscribe (_ => UpdateTitle ()));
 Q += rzeka.Weave<RepoChanged> (window, changes => changes.Where (c => c.History).Subscribe (_ => UpdateTitle ()));
