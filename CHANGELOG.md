@@ -1,3 +1,8 @@
+## v1.0.1 · 2026-10-04
+
+### 🐛 Fixed
+- The tool now works regardless of where you run it in a project dir structure.
+
 ## v1.0.0 · 2026-10-04
 
 ### 🌲 New
