@@ -12,8 +12,23 @@ public abstract record PreviewTarget
     /// </summary>
     public sealed record BranchSummary (string Name, bool IsCurrent, string? Upstream) : PreviewTarget;
 
+    /// <summary>
+    ///     A file or folder in the files view: whether git tracks it, which .gitignore rule matches it, when it was added,
+    ///     and the commits that touched it.
+    /// </summary>
+    public sealed record RepoFileInfo (string Path, TrackState State) : PreviewTarget
+    {
+        public bool IsDirectory => Path.EndsWith ('/');
+    }
+
     /// <summary>A tag: its commit, its message if annotated, and the commits since the previous tag.</summary>
     public sealed record TagSummary (string Name) : PreviewTarget;
+
+    /// <summary>A whole stash: its name and branch, then everything in it (untracked files included) as a diff.</summary>
+    public sealed record StashSummary (string Hash, string Title, string Branch) : PreviewTarget;
+
+    /// <summary>One file in a stash: tracked ones against where the stash was made, untracked ones from hash^3.</summary>
+    public sealed record StashFileDiff (string Hash, string Path, bool IsUntracked) : PreviewTarget;
 
     /// <summary>Commit header and changed-file stats.</summary>
     public sealed record CommitSummary (string Hash) : PreviewTarget;

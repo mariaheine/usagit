@@ -56,11 +56,29 @@ public static class Theme
 
     public static Color Dimmed (string hex, double amount) => Dimmed (new Color (hex), amount);
 
-    // delta line backgrounds: a soft green/red tint of Background, stronger for the changed words
+    // delta line backgrounds: a soft tint of Background, stronger for the changed words
+    // Added leans towards the neon green, removed is a dimmed version of the soft yellow (UnstagedColor),
+    // so diffs match the rest of the palette
+    // public const string Added = "#26442f";
+    // public const string AddedEmph = "#2f6a40";
+    // public const string Removed = "#433b24";
+    // public const string RemovedEmph = "#6e5e2c";
+
+    // removed in rose, towards the tag pink:
+    // public const string Removed = "#452a38";
+    // public const string RemovedEmph = "#6b3a54";
+
+    // the first, quieter tints (green and brick red):
     public const string Added = "#2d3a2d";
     public const string AddedEmph = "#3d5a3d";
     public const string Removed = "#3d2b2b";
-    public const string RemovedEmph = "#5c3a3a";
+    public const string RemovedEmph = "#7f7f2e";
+
+    // plain green and red, stronger:
+    // public const string Added = "#28452D";
+    // public const string AddedEmph = "#518A5B";
+    // public const string Removed = "#575331";
+    // public const string RemovedEmph = "#8A8451";
 
     /// <summary>Set on the window; every panel and list inside inherits it.</summary>
     public static Scheme App => new (new Attribute (Foreground, Background))

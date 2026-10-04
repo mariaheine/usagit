@@ -28,6 +28,10 @@ public static class TagPanel
                 .Where (v => v.View == AppView.Tags)
                 .Select (_ => new TagsRequest ())
         );
+        Q += rzeka.Loom<RepoChanged, TagsRequest> (
+            list,
+            changes => changes.Where (c => c.History).Select (_ => new TagsRequest ())
+        );
         Q += rzeka.Loom<GitActionResponse, TagsRequest> (
             list,
             done => done.Select (_ => new TagsRequest ())

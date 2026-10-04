@@ -115,7 +115,7 @@ FrameView right = new ()
     Height = Dim.Fill (HintHeight)
 };
 
-AppView[] menuViews = [AppView.Status, AppView.Commit, AppView.Log, AppView.Tags, AppView.Branches];
+AppView[] menuViews = [AppView.Status, AppView.Commit, AppView.Log, AppView.Tags, AppView.Branches, AppView.Stash, AppView.Files];
 AnsiListView menu = new ()
 {
     Width = Dim.Fill (),
@@ -167,7 +167,46 @@ AnsiListView branchList = new ()
     Visible = false
 };
 
-middle.Add (statusList, commitList, graphList, fileList, tagList, branchList);
+// The files view: a search field above the list of every file in the repo
+View filesPanel = new ()
+{
+    Width = Dim.Fill (),
+    Height = Dim.Fill (),
+    Visible = false,
+    CanFocus = true
+};
+Label searchLabel = new () { Text = " search ", X = 0, Y = 0 };
+TextField searchField = new () { X = Pos.Right (searchLabel), Y = 0, Width = Dim.Fill () };
+AnsiListView repoFilesList = new ()
+{
+    Y = 1,
+    Width = Dim.Fill (),
+    Height = Dim.Fill ()
+};
+// A file's history takes the list's place (Enter on a file)
+AnsiListView historyList = new ()
+{
+    Width = Dim.Fill (),
+    Height = Dim.Fill (),
+    Visible = false
+};
+filesPanel.Add (searchLabel, searchField, repoFilesList, historyList);
+string? historyTitle = null;
+
+// The stash view: the stash list, or an opened stash's files in its place
+View stashView = new ()
+{
+    Width = Dim.Fill (),
+    Height = Dim.Fill (),
+    Visible = false,
+    CanFocus = true
+};
+AnsiListView stashList = new () { Width = Dim.Fill (), Height = Dim.Fill () };
+AnsiListView stashFileList = new () { Width = Dim.Fill (), Height = Dim.Fill (), Visible = false };
+stashView.Add (stashList, stashFileList);
+string? stashTitle = null;
+
+middle.Add (statusList, commitList, graphList, fileList, tagList, branchList, stashView, filesPanel);
 
 AnsiView preview = new ()
 {
@@ -202,12 +241,44 @@ preview.ScrollFrom (fileList);
 preview.ScrollFrom (commitList);
 preview.ScrollFrom (tagList);
 preview.ScrollFrom (branchList);
+preview.ScrollFrom (repoFilesList);
+preview.ScrollFrom (historyList);
+preview.ScrollFrom (stashList);
+preview.ScrollFrom (stashFileList);
 
 Q += GitActions.Bind (rzeka, window, app);
 Q += StatusPanel.Bind (rzeka, statusList, app);
 Q += CommitPanel.Bind (rzeka, commitList, commitOptions, app);
 Q += TagPanel.Bind (rzeka, tagList, app);
 Q += BranchPanel.Bind (rzeka, branchList, app);
+Q += StashPanel.Bind (rzeka, stashList, stashFileList, app, title =>
+{
+    stashTitle = title;
+    if (Shown (stashView))
+    {
+        middle.Title = title ?? "stash";
+    }
+});
+Q += FilesPanel.Bind (rzeka, searchField, repoFilesList, app, () => menu.SetFocus ());
+Q += FileHistoryPanel.Bind (
+    rzeka,
+    historyList,
+    [searchLabel, searchField, repoFilesList],
+    title =>
+    {
+        historyTitle = title;
+        if (Shown (filesPanel))
+        {
+            middle.Title = title ?? "files";
+        }
+    },
+    () =>
+    {
+        if (Shown (filesPanel))
+        {
+            repoFilesList.SetFocus ();
+        }
+    });
 
 // ── Menu and layout ─────────────────────────────────────────────────────────
 
@@ -238,6 +309,8 @@ Q += rzeka.Weave<ViewSelected, CommitOpened> (
             commitList.Visible = view == AppView.Commit;
             tagList.Visible = view == AppView.Tags;
             branchList.Visible = view == AppView.Branches;
+            filesPanel.Visible = view == AppView.Files;
+            stashView.Visible = view == AppView.Stash;
             graphList.Visible = view == AppView.Log && hash is null;
             fileList.Visible = view == AppView.Log && hash is not null;
 
@@ -259,11 +332,13 @@ Q += rzeka.Weave<ViewSelected, CommitOpened> (
                 AppView.Commit => "commit",
                 AppView.Tags => "tags",
                 AppView.Branches => "branches",
+                AppView.Files => historyTitle ?? "files",
+                AppView.Stash => stashTitle ?? "stash",
                 _ => hash is null ? "log" : filesTitle
             };
 
             // A shortcut (like c in the status view) asked to land in the new view's list
-            if (pendingFocus is { Visible: true })
+            if (pendingFocus is not null && Shown (pendingFocus))
             {
                 pendingFocus.SetFocus ();
                 pendingFocus = null;
@@ -272,6 +347,19 @@ Q += rzeka.Weave<ViewSelected, CommitOpened> (
 );
 
 // Moving between the panels: Enter or → from the menu into the list, ← or Esc from the list back to the menu
+
+// A view is only really shown when its containers are too (e.g. the search field inside the files panel)
+static bool Shown (View view)
+{
+    for (View? v = view; v is not null; v = v.SuperView)
+    {
+        if (!v.Visible)
+        {
+            return false;
+        }
+    }
+    return true;
+}
 
 // The list of the view selected in the menu, not just whichever list is visible: the switch to a newly selected view
 // happens a moment later, and a quick ↓ → shouldn't land in the old view
@@ -284,9 +372,11 @@ void FocusSelectedList ()
         AppView.Commit => commitList,
         AppView.Tags => tagList,
         AppView.Branches => branchList,
+        AppView.Files => historyList.Visible ? historyList : searchField,
+        AppView.Stash => stashFileList.Visible ? stashFileList : stashList,
         _ => fileList.Visible ? fileList : graphList
     };
-    if (target.Visible)
+    if (Shown (target))
     {
         target.SetFocus ();
     }
@@ -320,7 +410,7 @@ statusList.KeyDown += (_, key) =>
     }
 };
 
-foreach (View list in new View[] { statusList, commitList, graphList, tagList, branchList })
+foreach (View list in new View[] { statusList, commitList, graphList, tagList, branchList, stashList })
 {
     list.KeyDown += (_, key) =>
     {
@@ -401,7 +491,8 @@ Q += rzeka.Shuttle<CommitFilesRequest, CommitFilesResponse> (
         .Select (req => Observable.FromAsync (async ct =>
         {
             ProcessResult r = await ProcessRunner.RunAsync (
-                "git", ["diff-tree", "--no-commit-id", "-r", "--root", "--name-status", "-z", req.Hash], ct: ct);
+                // --diff-merges=first-parent: a merge commit lists what it brought into its branch (without it: nothing)
+                "git", ["diff-tree", "--no-commit-id", "-r", "--root", "--diff-merges=first-parent", "--name-status", "-z", req.Hash], ct: ct);
             return new CommitFilesResponse (req, r.Ok, r.Ok ? ChangedFile.ParseDiffTree (req.Hash, r.Text) : []);
         }))
         .Switch ()
@@ -467,10 +558,14 @@ Shortcuts.Area FocusedArea () =>
     : fileList.HasFocus ? Shortcuts.Area.Files
     : tagList.HasFocus ? Shortcuts.Area.Tags
     : branchList.HasFocus ? Shortcuts.Area.Branches
+    : historyList.HasFocus ? Shortcuts.Area.FileHistory
+    : stashList.HasFocus ? Shortcuts.Area.Stash
+    : stashFileList.HasFocus ? Shortcuts.Area.StashFiles
+    : searchField.HasFocus || repoFilesList.HasFocus ? Shortcuts.Area.RepoFiles
     : preview.HasFocus ? Shortcuts.Area.Preview
     : Shortcuts.Area.Menu;
 
-foreach (View view in new View[] { menu, statusList, commitList, graphList, fileList, tagList, branchList, preview })
+foreach (View view in new View[] { menu, statusList, commitList, graphList, fileList, tagList, branchList, searchField, repoFilesList, historyList, stashList, stashFileList, preview })
 {
     view.HasFocusChanged += (_, _) => hintBar.SetAnsi (Shortcuts.Hint (FocusedArea ()));
 }
@@ -486,13 +581,13 @@ app.Keyboard.KeyDown += (_, key) =>
     }
 };
 
-// ? or F1 anywhere → every shortcut at a glance
+// ? or F1 anywhere → the git commands behind the view you're in
 window.KeyDown += (_, key) =>
 {
     if (key == new Key ('?') || key == Key.F1)
     {
         key.Handled = true;
-        Shortcuts.ShowOverview (app);
+        GitHelp.Show (app, FocusedArea ());
     }
 };
 
@@ -568,6 +663,17 @@ Q += rzeka.Strand (
 
 // ── Graph reload ────────────────────────────────────────────────────────────
 
+// Changes made outside usagit (another terminal, your editor, an IDE) → RepoChanged
+Q += rzeka.Strand (window, RepoWatcher.Changes ());
+
+// Commits, branches or tags changed outside usagit → reload the graph
+Q += rzeka.Loom<RepoChanged, GraphRequest> (
+    graphList,
+    changes => changes
+        .Where (c => c.History)
+        .Select (_ => new GraphRequest ())
+);
+
 // A commit or amend went through → reload the graph
 Q += rzeka.Loom<GitActionResponse, GraphRequest> (
     graphList,
@@ -588,20 +694,26 @@ Q += rzeka.Shuttle<GraphRequest, GraphResponse> (
         .Switch ()
 );
 
-// GraphResponse → graph list, with a pending jump's commit or the newest commit selected
+// GraphResponse → graph list, keeping the selected commit (or selecting a pending jump's commit)
 Q += rzeka.Weave<GraphResponse> (
     graphList,
     responses => responses.Subscribe (r =>
     {
+        string? selectedHash = graphList.SelectedItem is int old && old < graphLines.Count ? HashOf (graphLines[old]) : null;
         graphAnsi = r.Ansi;
         graphLines = AnsiParser.Strip (graphAnsi).Split ('\n').ToList ();
-        graphList.SetAnsi (graphAnsi);
+        graphList.SetAnsi (graphAnsi, keepScroll: true);
         graphList.SelectedItem = null;
 
-        // A jump waiting for this reload (e.g. the commit just made), otherwise the newest commit
-        int jumpRow = pendingJump is { } hash ? RowOf (hash) : -1;
+        // A jump waiting for this reload (e.g. the commit just made), otherwise stay on the same commit
+        // (reloads also happen on their own now, after outside changes), otherwise the newest commit
+        int row = pendingJump is { } hash ? RowOf (hash) : -1;
+        if (row < 0 && selectedHash is not null)
+        {
+            row = RowOf (selectedHash);
+        }
         pendingJump = null;
-        graphList.SelectedItem = jumpRow >= 0 ? jumpRow : 0;
+        graphList.SelectedItem = row >= 0 ? row : 0;
     })
 );
 

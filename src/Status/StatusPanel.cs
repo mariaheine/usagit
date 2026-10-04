@@ -24,6 +24,12 @@ public static class StatusPanel
                 .Select (_ => new StatusRequest ())
         );
 
+        // Something changed outside usagit (a saved file, staging elsewhere, a commit…) → refresh
+        Q += rzeka.Loom<RepoChanged, StatusRequest> (
+            list,
+            changes => changes.Select (_ => new StatusRequest ())
+        );
+
         // A git action finished → refresh
         Q += rzeka.Loom<GitActionResponse, StatusRequest> (
             list,
@@ -91,6 +97,17 @@ public static class StatusPanel
                 .Do (k => k.Key.Handled = true)
                 .Where (k => k.Action != StatusAction.Restore || ConfirmRestore (app, k.Row!))
                 .Select (k => new StatusActionRequested (k.Action!.Value, k.Row!))
+        );
+
+        // s → the stash popup (this file, or everything) → StashConfirmed (StashPanel runs it)
+        Q += rzeka.Strand (
+            list,
+            Observable.FromEventPattern<Key> (h => list.KeyDown += h, h => list.KeyDown -= h)
+                .Where (e => e.EventArgs == Key.S)
+                .Do (e => e.EventArgs.Handled = true)
+                .Select (_ => StashDialogs.Push (app, list.SelectedRow))
+                .Where (confirmed => confirmed is not null)
+                .Select (confirmed => confirmed!)
         );
 
         // StatusActionRequested → the git command for it

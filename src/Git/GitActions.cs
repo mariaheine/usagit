@@ -9,6 +9,12 @@ namespace Usagit;
 /// </summary>
 public static class GitActions
 {
+    private const int LockRetries = 10;
+    private static readonly TimeSpan LockRetryDelay = TimeSpan.FromMilliseconds (100);
+
+    /// <summary>git's "unable to create '.git/index.lock': File exists" (or another lock file, e.g. a ref's).</summary>
+    private static bool HoldsLock (ProcessResult r) => r.StdErr.Contains (".lock") && r.StdErr.Contains ("File exists");
+
     public static IDisposable Bind (IRzeka rzeka, object who, IApplication app)
     {
         CollectibleDisposable Q = new ();
@@ -20,6 +26,15 @@ public static class GitActions
                 .Select (req => Observable.FromAsync (async ct =>
                 {
                     ProcessResult r = await ProcessRunner.RunAsync ("git", req.Args, ct: ct);
+
+                    // Another git process (an editor's git integration, a terminal) holds .git/index.lock for a moment:
+                    // wait and retry for about a second before calling it a failure
+                    for (int attempt = 1; attempt < LockRetries && !r.Ok && HoldsLock (r); attempt++)
+                    {
+                        await Task.Delay (LockRetryDelay, ct);
+                        r = await ProcessRunner.RunAsync ("git", req.Args, ct: ct);
+                    }
+
                     // Some failures (e.g. "nothing to commit") are explained on stdout, hooks may use either
                     string message = r.StdErr.Trim ().Length > 0 ? r.StdErr : r.Text;
                     return new GitActionResponse (req, r.Ok, message);
