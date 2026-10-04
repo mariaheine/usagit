@@ -6,10 +6,25 @@
     <Nullable>enable</Nullable>
     <AssemblyName>usagit</AssemblyName>
     <RootNamespace>Usagit</RootNamespace>
+    <!-- MinVer: usagit's version comes from its own git tags (v0.1.1 → 0.1.1) while building -->
+    <MinVerTagPrefix>v</MinVerTagPrefix>
+  </PropertyGroup>
+
+  <!-- A dotnet tool: a global tool install puts the usagit command on your PATH (see install.sh) -->
+  <PropertyGroup>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>usagit</ToolCommandName>
+    <PackageId>usagit</PackageId>
+    <Description>🎠 Terminal tool for daily git usage</Description>
+    <PackageOutputPath>$(MSBuildThisFileDirectory)../nupkg</PackageOutputPath>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="EternalGarden.Rzeka" Version="1.2.0" />
+    <PackageReference Include="MinVer" Version="8.0.0">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
     <PackageReference Include="System.Reactive" Version="7.0.0" />
     <PackageReference Include="Terminal.Gui" Version="2.5.0" />
   </ItemGroup>
