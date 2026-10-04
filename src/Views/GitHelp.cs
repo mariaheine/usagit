@@ -120,6 +120,24 @@ public static class GitHelp
                 ("c", "git branch -d <branch>", "for each ticked branch")
             ]),
 
+        new (Shortcuts.Area.RepoFiles, "files",
+            [
+                ("git ls-files", "every tracked file"),
+                ("git ls-files --others --exclude-standard", "untracked files that aren't ignored"),
+                ("git ls-files --others --ignored --exclude-standard --directory", "ignored files; --directory shows an ignored folder as one entry"),
+                ("git ls-files --cached --ignored --exclude-standard", "tracked files a .gitignore rule matches: the rule does nothing until they're untracked"),
+                ("git check-ignore -v --no-index -- <path>", "preview: which rule matches (file:line:pattern)"),
+                ("git log --follow -- <file>", "preview: when it was added and which commits touched it")
+            ],
+            [
+                ("u", "git rm --cached -r -q -- <path>", "untrack: --cached keeps the file on your disk"),
+                ("i", "(append the pattern to .gitignore)", null),
+                ("i", "git rm --cached -r -q -- <path>", "… untrack it, if it's tracked"),
+                ("i", "git add -- .gitignore", "… and stage the new rule"),
+                ("a", "git add -f -- <path>", "track an ignored file anyway (-f), or git add for an untracked one"),
+                ("U", "git rm --cached -q -- <every tracked but ignored file>", null)
+            ]),
+
         new (Shortcuts.Area.Preview, "preview",
             [
                 ("delta --paging=never --width=<w> --syntax-theme=DarkNeon …", "every diff goes through delta, with the colors from Theme.cs"),

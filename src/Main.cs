@@ -115,7 +115,7 @@ FrameView right = new ()
     Height = Dim.Fill (HintHeight)
 };
 
-AppView[] menuViews = [AppView.Status, AppView.Commit, AppView.Log, AppView.Tags, AppView.Branches];
+AppView[] menuViews = [AppView.Status, AppView.Commit, AppView.Log, AppView.Tags, AppView.Branches, AppView.Files];
 AnsiListView menu = new ()
 {
     Width = Dim.Fill (),
@@ -167,7 +167,25 @@ AnsiListView branchList = new ()
     Visible = false
 };
 
-middle.Add (statusList, commitList, graphList, fileList, tagList, branchList);
+// The files view: a search field above the list of every file in the repo
+View filesPanel = new ()
+{
+    Width = Dim.Fill (),
+    Height = Dim.Fill (),
+    Visible = false,
+    CanFocus = true
+};
+Label searchLabel = new () { Text = " search ", X = 0, Y = 0 };
+TextField searchField = new () { X = Pos.Right (searchLabel), Y = 0, Width = Dim.Fill () };
+AnsiListView repoFilesList = new ()
+{
+    Y = 1,
+    Width = Dim.Fill (),
+    Height = Dim.Fill ()
+};
+filesPanel.Add (searchLabel, searchField, repoFilesList);
+
+middle.Add (statusList, commitList, graphList, fileList, tagList, branchList, filesPanel);
 
 AnsiView preview = new ()
 {
@@ -202,12 +220,14 @@ preview.ScrollFrom (fileList);
 preview.ScrollFrom (commitList);
 preview.ScrollFrom (tagList);
 preview.ScrollFrom (branchList);
+preview.ScrollFrom (repoFilesList);
 
 Q += GitActions.Bind (rzeka, window, app);
 Q += StatusPanel.Bind (rzeka, statusList, app);
 Q += CommitPanel.Bind (rzeka, commitList, commitOptions, app);
 Q += TagPanel.Bind (rzeka, tagList, app);
 Q += BranchPanel.Bind (rzeka, branchList, app);
+Q += FilesPanel.Bind (rzeka, searchField, repoFilesList, app, () => menu.SetFocus ());
 
 // ── Menu and layout ─────────────────────────────────────────────────────────
 
@@ -238,6 +258,7 @@ Q += rzeka.Weave<ViewSelected, CommitOpened> (
             commitList.Visible = view == AppView.Commit;
             tagList.Visible = view == AppView.Tags;
             branchList.Visible = view == AppView.Branches;
+            filesPanel.Visible = view == AppView.Files;
             graphList.Visible = view == AppView.Log && hash is null;
             fileList.Visible = view == AppView.Log && hash is not null;
 
@@ -259,11 +280,12 @@ Q += rzeka.Weave<ViewSelected, CommitOpened> (
                 AppView.Commit => "commit",
                 AppView.Tags => "tags",
                 AppView.Branches => "branches",
+                AppView.Files => "files",
                 _ => hash is null ? "log" : filesTitle
             };
 
             // A shortcut (like c in the status view) asked to land in the new view's list
-            if (pendingFocus is { Visible: true })
+            if (pendingFocus is not null && Shown (pendingFocus))
             {
                 pendingFocus.SetFocus ();
                 pendingFocus = null;
@@ -272,6 +294,19 @@ Q += rzeka.Weave<ViewSelected, CommitOpened> (
 );
 
 // Moving between the panels: Enter or → from the menu into the list, ← or Esc from the list back to the menu
+
+// A view is only really shown when its containers are too (e.g. the search field inside the files panel)
+static bool Shown (View view)
+{
+    for (View? v = view; v is not null; v = v.SuperView)
+    {
+        if (!v.Visible)
+        {
+            return false;
+        }
+    }
+    return true;
+}
 
 // The list of the view selected in the menu, not just whichever list is visible: the switch to a newly selected view
 // happens a moment later, and a quick ↓ → shouldn't land in the old view
@@ -284,9 +319,10 @@ void FocusSelectedList ()
         AppView.Commit => commitList,
         AppView.Tags => tagList,
         AppView.Branches => branchList,
+        AppView.Files => searchField,
         _ => fileList.Visible ? fileList : graphList
     };
-    if (target.Visible)
+    if (Shown (target))
     {
         target.SetFocus ();
     }
@@ -468,10 +504,11 @@ Shortcuts.Area FocusedArea () =>
     : fileList.HasFocus ? Shortcuts.Area.Files
     : tagList.HasFocus ? Shortcuts.Area.Tags
     : branchList.HasFocus ? Shortcuts.Area.Branches
+    : searchField.HasFocus || repoFilesList.HasFocus ? Shortcuts.Area.RepoFiles
     : preview.HasFocus ? Shortcuts.Area.Preview
     : Shortcuts.Area.Menu;
 
-foreach (View view in new View[] { menu, statusList, commitList, graphList, fileList, tagList, branchList, preview })
+foreach (View view in new View[] { menu, statusList, commitList, graphList, fileList, tagList, branchList, searchField, repoFilesList, preview })
 {
     view.HasFocusChanged += (_, _) => hintBar.SetAnsi (Shortcuts.Hint (FocusedArea ()));
 }

@@ -12,6 +12,15 @@ public abstract record PreviewTarget
     /// </summary>
     public sealed record BranchSummary (string Name, bool IsCurrent, string? Upstream) : PreviewTarget;
 
+    /// <summary>
+    ///     A file or folder in the files view: whether git tracks it, which .gitignore rule matches it, when it was added,
+    ///     and the commits that touched it.
+    /// </summary>
+    public sealed record RepoFileInfo (string Path, TrackState State) : PreviewTarget
+    {
+        public bool IsDirectory => Path.EndsWith ('/');
+    }
+
     /// <summary>A tag: its commit, its message if annotated, and the commits since the previous tag.</summary>
     public sealed record TagSummary (string Name) : PreviewTarget;
 

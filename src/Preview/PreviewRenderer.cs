@@ -15,6 +15,11 @@ public static class PreviewRenderer
             return message.Text;
         }
 
+        if (target is PreviewTarget.RepoFileInfo file)
+        {
+            return await RepoFileInfoAsync (file, ct);
+        }
+
         if (target is PreviewTarget.BranchSummary branch)
         {
             return await BranchSummaryAsync (branch, ct);
@@ -44,6 +49,73 @@ public static class PreviewRenderer
                 : "(no changes)";
         }
         return await DeltaAsync (diff.StdOut, width, ct);
+    }
+
+    private static async Task<string> RepoFileInfoAsync (PreviewTarget.RepoFileInfo file, CancellationToken ct)
+    {
+        const string reset = "\x1b[0m", bold = "\x1b[1m", dim = "\x1b[2m";
+        string hash = Theme.Sgr (Theme.Hash), green = Theme.Sgr (Theme.StagedColor), yellow = Theme.Sgr (Theme.UnstagedColor);
+        string path = file.Path.TrimEnd ('/');
+        StringBuilder sb = new ();
+        sb.AppendLine ($"{bold}{file.Path}{reset}");
+
+        // Which rule matches (also for tracked files: --no-index looks at the rules only)
+        string rule = (await Git (["check-ignore", "-v", "--no-index", "--", path])).Trim ();
+        string ruleText = rule.Length > 0 ? rule.Split ('\t')[0] : "";      // ".gitignore:21:[Bb]in/"
+
+        switch (file.State)
+        {
+            case TrackState.Tracked:
+                sb.AppendLine ($"{green}✓ tracked{reset}");
+                break;
+            case TrackState.TrackedButIgnored:
+                sb.AppendLine ($"{yellow}⚠ tracked, but {ruleText} matches it{reset}");
+                sb.AppendLine ($"{dim}A .gitignore rule only affects files git doesn't track yet.{reset}");
+                sb.AppendLine ($"{dim}u untracks it (it stays on your disk), then the rule takes over.{reset}");
+                break;
+            case TrackState.Untracked:
+                sb.AppendLine ($"{yellow}· untracked{reset} {dim}(not ignored: Space in the status view stages it){reset}");
+                break;
+            case TrackState.Ignored:
+                sb.AppendLine ($"{dim}ignored by {ruleText}{reset}");
+                sb.AppendLine ($"{dim}a tracks it anyway (git add -f).{reset}");
+                break;
+        }
+
+        if (file.State is TrackState.Tracked or TrackState.TrackedButIgnored)
+        {
+            // When it came in: the oldest commit that added it (for a folder: the oldest commit touching it)
+            string[] history = (await Git (file.IsDirectory
+                    ? ["log", "--format=%h%x00%s%x00%cr", "--", path]
+                    : ["log", "--follow", "--format=%h%x00%s%x00%cr", "--", path]))
+                .Split ('\n', StringSplitOptions.RemoveEmptyEntries);
+
+            if (history.Length > 0)
+            {
+                string[] first = history[^1].Split ('\0');
+                string[] latest = history[0].Split ('\0');
+                sb.AppendLine ();
+                sb.AppendLine ($"added in {hash}{first[0]}{reset} {first[1]} {dim}· {first[2]}{reset}");
+                sb.AppendLine ($"last changed in {hash}{latest[0]}{reset} {latest[1]} {dim}· {latest[2]}{reset}");
+                sb.AppendLine ().AppendLine ($"{history.Length} {(history.Length == 1 ? "commit" : "commits")} touched {(file.IsDirectory ? "this folder" : "this file")}:");
+                foreach (string line in history.Take (40))
+                {
+                    string[] c = line.Split ('\0');
+                    sb.AppendLine ($"  {hash}{c[0]}{reset} {c[1]}");
+                }
+                if (history.Length > 40)
+                {
+                    sb.AppendLine ($"  {dim}… {history.Length - 40} more{reset}");
+                }
+            }
+        }
+        return sb.ToString ();
+
+        async Task<string> Git (string[] args)
+        {
+            ProcessResult r = await ProcessRunner.RunAsync ("git", args, ct: ct);
+            return r.Ok ? r.Text : "";
+        }
     }
 
     private static async Task<string> BranchSummaryAsync (PreviewTarget.BranchSummary branch, CancellationToken ct)
