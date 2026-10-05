@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] – 2026-10-05
+### Added
+- Updated commit options
+- Automated CHANGELOG generation.
+
 ## [1.0.1] – 2026-10-04
 ### Fixed
 - The tool now works regardless of where you run it in a project dir structure.
@@ -15,5 +20,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - File track
 - Detached HEAD functionality.
 
+[1.1.0]: https://github.com/mariaheine/usagit/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/mariaheine/usagit/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/mariaheine/usagit/releases/tag/v1.0.0
