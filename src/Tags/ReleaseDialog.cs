@@ -51,12 +51,14 @@ public static class ReleaseDialog
             X = 0, Y = 4
         };
 #pragma warning disable CS0618 // TextView is obsolete in 2.5, but it's still the multi-line editor that ships with Terminal.Gui
-        TextView notes = new () { Text = body, X = 0, Y = 5, Width = Width, Height = 14, WordWrap = false };
+        // Room for all five headings, but the dialog (version, buttons, hint) must still fit a short terminal
+        int notesHeight = Math.Clamp (app.Screen.Height - 20, 6, 20);
+        TextView notes = new () { Text = body, X = 0, Y = 5, Width = Width, Height = notesHeight, WordWrap = false };
 #pragma warning restore CS0618
         Label hint = new ()
         {
             Text = $"goes into CHANGELOG.md, then a {emoji} commit and the tag · Ctrl+S release · Esc cancel",
-            X = 0, Y = 20
+            X = 0, Y = Pos.Bottom (notes) + 1
         };
         dialog.Add (versionLabel, versionField, patchButton, minorButton, majorButton, notesLabel, notes, hint);
 
@@ -104,7 +106,14 @@ public static class ReleaseDialog
 
         string v = versionField.Text.Trim ();
         string text = (notes.Text ?? "").Replace ("\r\n", "\n").Trim ();
-        WriteChangelog (v, text);
+        if (Changelog.IsKeepAChangelog ())
+        {
+            Changelog.WriteRelease (v, text, previous);
+        }
+        else
+        {
+            WriteChangelog (v, text);       // today's simple style
+        }
 
         // Your crelease alias if it's there (it adds its emoji), plain git otherwise
         bool hasAlias = GitSync.Run ("config", "--get", "alias.crelease").ExitCode == 0;

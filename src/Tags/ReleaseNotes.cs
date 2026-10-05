@@ -4,20 +4,22 @@ using System.Text.RegularExpressions;
 namespace Usagit;
 
 /// <summary>
-///     Release notes from your emoji commits since the last tag, grouped: features (New), polish (Improved) and fixes
-///     (Fixed), with the emoji of your cfeature / cpolish / cfix aliases. The rest (work in progress, cleanups, docs,
-///     packages, releases) is internal and left out.
+///     Release notes from your emoji commits since the last tag, grouped under the headings in CommitTypes.Known
+///     (Added, Removed, Fixed, Changed, Assets), with the emoji of your aliases. The rest (work in progress, cleanups,
+///     docs, packages, releases) is internal and left out.
 ///     Reads the history with --first-parent: on main, a merged feature branch is its single merge commit
 ///     (ideally "🌲 Feature name"), not every step inside it.
 /// </summary>
 public static class ReleaseNotes
 {
-    private static (string Emoji, string Heading)[] Groups =>
-    [
-        (CommitTypes.EmojiOf ("cfeature", "🌲"), "New"),
-        (CommitTypes.EmojiOf ("cpolish", "✨"), "Improved"),
-        (CommitTypes.EmojiOf ("cfix", "🐛"), "Fixed")
-    ];
+    /// <summary>Each commit type that goes into the notes: its emoji (from your alias) and its heading.</summary>
+    private static List<(string Emoji, string Heading)> Types ()
+    {
+        List<CommitOption> aliases = CommitOption.Load ();      // load once, not once per type
+        return CommitTypes.Known.Where (k => k.Value.Notes is not null)
+            .Select (k => (aliases.FirstOrDefault (o => o.Alias == k.Key)?.Icon ?? k.Value.Emoji, k.Value.Notes!))
+            .ToList ();
+    }
 
     /// <summary>The previous tag (null for the first release) and the notes as Markdown, without the version heading.</summary>
     public static (string? PreviousTag, string Body, int Entries) Build ()
@@ -27,43 +29,55 @@ public static class ReleaseNotes
         string[] subjects = GitSync.Run ("log", "--first-parent", "--format=%s", range).Output
             .Split ('\n', StringSplitOptions.RemoveEmptyEntries);
 
-        (string Emoji, string Heading)[] groups = Groups;
-        Dictionary<string, List<string>> grouped = groups.ToDictionary (g => g.Emoji, _ => new List<string> ());
+        List<(string Emoji, string Heading)> types = Types ();
+        Dictionary<string, List<string>> sections = [];
+
+        // What you wrote by hand under [Unreleased] comes first, then the commits; the same line never appears twice
+        if (Changelog.IsKeepAChangelog ())
+        {
+            foreach ((string heading, string text) in Changelog.Unreleased ())
+            {
+                Add (sections, heading, text);
+            }
+        }
         foreach (string subject in subjects.Reverse ())       // oldest first reads more naturally in a changelog
         {
-            if (Classify (subject, groups) is { } entry)
+            if (Classify (subject, types) is { } entry)
             {
-                grouped[entry.Emoji].Add (entry.Text);
+                Add (sections, entry.Heading, entry.Text);
             }
         }
 
         StringBuilder sb = new ();
-        foreach ((string emoji, string heading) in groups)
+        foreach (string heading in sections.Keys.OrderBy (h => Array.IndexOf (CommitTypes.HeadingOrder, h) is var i and >= 0 ? i : int.MaxValue))
         {
-            if (grouped[emoji].Count == 0)
-            {
-                continue;
-            }
-            sb.AppendLine ($"### {emoji} {heading}");
-            foreach (string text in grouped[emoji])
-            {
-                sb.AppendLine ($"- {text}");
-            }
+            sb.AppendLine ($"### {heading}");
+            sections[heading].ForEach (text => sb.AppendLine ($"- {text}"));
             sb.AppendLine ();
         }
-
-        int entries = grouped.Values.Sum (g => g.Count);
-        return (previous.Length > 0 ? previous : null, sb.ToString ().TrimEnd (), entries);
+        return (previous.Length > 0 ? previous : null, sb.ToString ().TrimEnd (), sections.Values.Sum (s => s.Count));
     }
 
-    /// <summary>Which group a commit subject belongs to, and its text without the emoji. Null = not in the notes.</summary>
-    private static (string Emoji, string Text)? Classify (string subject, (string Emoji, string Heading)[] groups)
+    private static void Add (Dictionary<string, List<string>> sections, string heading, string text)
     {
-        foreach ((string emoji, _) in groups)
+        if (!sections.TryGetValue (heading, out List<string>? list))
+        {
+            sections[heading] = list = [];
+        }
+        if (!list.Contains (text, StringComparer.OrdinalIgnoreCase))
+        {
+            list.Add (text);
+        }
+    }
+
+    /// <summary>Which heading a commit subject goes under, and its text without the emoji. Null = not in the notes.</summary>
+    private static (string Heading, string Text)? Classify (string subject, List<(string Emoji, string Heading)> types)
+    {
+        foreach ((string emoji, string heading) in types)
         {
             if (subject.StartsWith (emoji))
             {
-                return (emoji, subject[emoji.Length..].Trim ().TrimStart ('️').Trim ());
+                return (heading, subject[emoji.Length..].Trim ().TrimStart ('️').Trim ());
             }
         }
 
@@ -75,7 +89,7 @@ public static class ReleaseNotes
             string branch = m.Groups[1].Value;
             if (!Regex.IsMatch (branch, @"^(?:[^/]+/)?(main|master|trunk)$"))      // catching up with main isn't a feature
             {
-                return (groups[0].Emoji, Humanize (branch));
+                return ("Added", Humanize (branch));
             }
         }
         return null;

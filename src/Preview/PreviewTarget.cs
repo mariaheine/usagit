@@ -21,7 +21,7 @@ public abstract record PreviewTarget
         public bool IsDirectory => Path.EndsWith ('/');
     }
 
-    /// <summary>The release notes a release from HEAD would get (🌲 New, ✨ Improved, 🐛 Fixed since the last tag).</summary>
+    /// <summary>The release notes a release from HEAD would get (Added, Removed, Fixed, Changed, Assets since the last tag).</summary>
     public sealed record ReleasePreview : PreviewTarget;
 
     /// <summary>A tag: its commit, its message if annotated, and the commits since the previous tag.</summary>

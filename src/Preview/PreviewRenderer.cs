@@ -22,7 +22,7 @@ public static class PreviewRenderer
             string release = CommitTypes.EmojiOf ("crelease", "🌒"), work = CommitTypes.EmojiOf ("cwork", "📐");
             string since = previous is null ? "since the first commit" : $"since {previous}";
             return entries == 0
-                ? $"{bold}{release} release from HEAD{reset}\n{dim}{since}{reset}\n\nNothing for the notes yet: only {work} work, cleanups and such {since}.\nThey stay out of release notes; features, polish and fixes go in."
+                ? $"{bold}{release} release from HEAD{reset}\n{dim}{since}{reset}\n\nNothing for the notes yet: only {work} work, cleanups and such {since}.\nThey stay out of release notes; added, removed, fixed, changed and assets go in."
                 : $"{bold}{release} release from HEAD{reset}\n{dim}{since} · Enter edits these notes, adds them to CHANGELOG.md, commits and tags{reset}\n\n{body}";
         }
 

@@ -99,7 +99,8 @@ public static class GitHelp
                 ("git describe --tags --abbrev=0 <tag>^", "preview: the tag before this one"),
                 ("git log <previous>..<tag>", "preview: every commit since the previous tag, the release notes"),
                 ("git tag --list --sort=-v:refname", "the newest vX.Y.Z, for the patch / minor / major suggestions"),
-                ("git log --first-parent --format=%s <last tag>..HEAD", "release notes: a merged feature branch counts as its one 🌲 merge commit")
+                ("git log --first-parent --format=%s <last tag>..HEAD", "release notes: a merged feature branch counts as its one 🌲 merge commit"),
+                ("git remote get-url origin", "release: the base of the compare links in CHANGELOG.md")
             ],
             [
                 ("Enter", "git tag <name> HEAD", "a new lightweight tag"),
