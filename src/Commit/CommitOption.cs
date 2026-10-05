@@ -58,18 +58,24 @@ public sealed record CommitOption (CommitKind Kind, string Icon, string Label, s
 /// </summary>
 public static class CommitTypes
 {
-    /// <summary>Alias → what it's for, and its section in release notes (null: it stays out of them).</summary>
-    public static readonly IReadOnlyDictionary<string, (string Does, string? Notes)> Known = new Dictionary<string, (string, string?)>
+    /// <summary>Alias → its emoji if the alias is missing, what it's for, and its release-notes heading (null: stays out).</summary>
+    public static readonly IReadOnlyDictionary<string, (string Emoji, string Does, string? Notes)> Known = new Dictionary<string, (string, string, string?)>
     {
-        ["cwork"] = ("daily progress, not finished yet", null),
-        ["cfeature"] = ("a finished feature (its merge)", "New"),
-        ["cpolish"] = ("visible: UI, colors, wording", "Improved"),
-        ["cfix"] = ("a bug a released version had", "Fixed"),
-        ["cclean"] = ("refactor, rename: nothing visible", null),
-        ["cdocs"] = ("README, wiki, comments", null),
-        ["cpackage"] = ("dependencies, build, CI", null),
-        ["crelease"] = ("a release's changelog (usagit)", null)
+        ["cwork"] = ("📐", "daily progress, not finished yet", null),
+        ["cfeature"] = ("🌲", "a finished feature (its merge)", "Added"),
+        ["cremove"] = ("🪦", "a feature or option taken out", "Removed"),
+        ["cfix"] = ("🪱", "a bug a released version had", "Fixed"),
+        ["cchange"] = ("🪄", "works differently now", "Changed"),
+        ["cpolish"] = ("✨", "visible: UI, colors, wording", "Changed"),
+        ["casset"] = ("🃏", "art, sound, fonts", "Assets"),
+        ["cclean"] = ("🧼", "refactor, rename: nothing visible", null),
+        ["cdocs"] = ("📜", "README, wiki, comments", null),
+        ["cpackage"] = ("📦", "dependencies, build, CI", null),
+        ["crelease"] = ("🌒", "a release's changelog (usagit)", null)
     };
+
+    /// <summary>Release-notes headings in changelog order; a heading not listed here goes after these.</summary>
+    public static readonly string[] HeadingOrder = ["Added", "Removed", "Fixed", "Changed", "Assets"];
 
     /// <summary>
     ///     The reminder table under the commit list: each commit type, what it's for, and whether it goes into release
@@ -81,7 +87,7 @@ public static class CommitTypes
         List<string> lines = [$" {faint}what each type is for{reset}"];
         foreach (CommitOption o in options.Where (o => o.Kind == CommitKind.Alias))
         {
-            (string does, string? notes) = Known.TryGetValue (o.Alias!, out var known) ? known : ("", null);
+            (_, string does, string? notes) = Known.TryGetValue (o.Alias!, out var known) ? known : ("", "", null);
             string icon = o.Icon + new string (' ', Math.Max (0, 2 - TerminalText.NormalizeEmoji (o.Icon).GetColumns ()));
             string inNotes = notes is null ? "" : $"  {Theme.Sgr (Theme.Header)}→ notes: {notes}{reset}";
             lines.Add ("");                                  // a blank line between the types, easier to scan
