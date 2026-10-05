@@ -20,32 +20,21 @@ Make the 🌒 *release from HEAD* changelog (see [docs/release.md](docs/release.
 - **After releasing on GitHub:** paste the release's changelog section into the GitHub release, and add the
   full-changelog compare link.
 
-### What usagit could do
+### Done
 
-- [ ] **Detect the style.** If `CHANGELOG.md` mentions Keep a Changelog, or has an `## [Unreleased]` section, use the rzeka
-      style. Otherwise keep today's simple `## vX · date` sections.
-- [ ] **Map commit types to Keep a Changelog headings.**
+- **The style is detected:** Keep a Changelog mentioned or an `## [Unreleased]` block → the rzeka style, new files too.
+- **Commit types map to headings:** 🌲 Added, 🪦 Removed, 🪱 Fixed, 🪄 ✨ Changed, 🃏 Assets (`CommitTypes.Known`).
+- **An existing `[Unreleased]` is merged** into the notes without duplicates, then replaced by the release. No empty
+  `[Unreleased]` block is written any more: own lines are added in the dialog.
+- **Compare links** are added from the `origin` remote.
+- **Empty headings** are left out of release sections.
 
-      | Commit type | Heading |
-      |---|---|
-      | 🌲 feature | **Added** |
-      | ✨ polish | **Changed** |
-      | 🐛 fix | **Fixed** |
-      | anything else | **Removed** has no commit type of its own, so it's filled in by hand in the dialog |
+### Still open
 
-      Should this mapping be configurable?
-- [ ] **Merge with `[Unreleased]`.** On release, take what I already wrote by hand under `[Unreleased]` and combine it with
-      the generated entries, so nothing is duplicated and nothing is lost. Then rename the section to
-      `## [X.Y.Z] – date`, and put a fresh, empty `[Unreleased]` block above it.
-- [ ] **Keep the compare links up to date.**
-  - Add `[X.Y.Z]: …/compare/v<previous>...vX.Y.Z`.
-  - Point `[Unreleased]` at `vX.Y.Z...HEAD`.
-  - Take the base URL from the `origin` remote. Rzeka's list is already missing the `[1.2.0]` link and still has
-    `[Unreleased]` comparing from `v1.1.3`, which shows why this is worth automating.
-- [ ] **Leave empty headings out of release sections,** or keep them, matching what rzeka does. Decide which.
 - [ ] **The rest of the checklist.** After the tag is pushed, maybe create the GitHub release with the section as its body,
       for example with `gh release create vX.Y.Z --notes-file -`. That would also make the "paste it on GitHub" step
       automatic.
 - [ ] **Rzeka's PR workflow.** Rzeka's history has GitHub PR merges (`Merge pull request #17 from eternalgarden/…`) and
       `Closes #12 – …` prefixes. Check that `ReleaseNotes` picks these up nicely, maybe linking the PR or issue
       numbers.
+- [ ] **Multi-line bullets under `[Unreleased]`:** only the `- …` line is read, a wrapped second line is lost.

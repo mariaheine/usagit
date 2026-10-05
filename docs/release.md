@@ -16,22 +16,28 @@ With the cursor on the row, the preview shows the release notes generated from e
 🌒 release from HEAD
 since v1.0.0 · Enter edits these notes, adds them to CHANGELOG.md, commits and tags
 
-### 🐛 Fixed
+### Fixed
 - Running usagit from a subfolder
 ```
 
-- **Only three types go in:**
+- **These types go in,** under the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) headings (plus **Assets**):
 
   | Commit type | Alias | Heading |
   |---|---|---|
-  | 🌲 | `cfeature` | **New** |
-  | ✨ | `cpolish` | **Improved** |
-  | 🐛 | `cfix` | **Fixed** |
+  | 🌲 | `cfeature` | **Added** |
+  | 🪦 | `cremove` | **Removed** |
+  | 🪱 | `cfix` | **Fixed** |
+  | 🪄 ✨ | `cchange`, `cpolish` | **Changed** |
+  | 🃏 | `casset` | **Assets** |
 
-- **📐 work, 🧹 cleanups, 📜 docs, 📦 packages and 🌒 releases stay out.** They're internal and not interesting for someone using the release.
+  The headings always come in this order. Adding a type is one line in `CommitTypes.Known` (`src/Commit/CommitOption.cs`):
+  its fallback emoji, what it's for, and its heading. The emoji itself comes from your alias.
+- **📐 work, 🧼 cleanups, 📜 docs, 📦 packages and 🌒 releases stay out.** They're internal and not interesting for someone using the release.
 - **A merged feature branch counts once.** The history is read with `git log --first-parent`, so on `main` a merged branch is its single `🌲 Feature name` merge commit, not every 📐 step inside it.
 - **Older history still works.** Plain `Merge branch 'feature/x'` and GitHub `Merge pull request #… from user/x` merges count as features, with the branch name turned into a title (`feature/tag-view` → `Tag view`). Merges of `main`/`master`/`trunk` itself (catching up) are skipped.
 - **Order:** entries are listed oldest first, which reads more naturally in a changelog.
+- **An `## [Unreleased]` block** already in `CHANGELOG.md` (as rzeka has) is read too: its lines come first, and a line
+  that a commit repeats is listed only once. usagit doesn't write such a block itself; add your own lines in the dialog.
 
 The code is in `src/Tags/ReleaseNotes.cs`.
 
@@ -47,7 +53,16 @@ The code is in `src/Tags/ReleaseDialog.cs`.
 
 ## What happens on confirm
 
-1. **The changelog.** The notes go to the top of `CHANGELOG.md`, below its `# Changelog` title, under a heading like `## v1.0.1 · 2026-10-04`. If the file doesn't exist, it's created.
+1. **The changelog**, in the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style (as in rzeka):
+   - The notes go above the newest release, under a heading like `## [1.0.1] – 2026-10-04` (the version without its `v`).
+     An `## [Unreleased]` block is replaced by them.
+   - Headings without entries are left out.
+   - At the bottom, a compare link is added: `[1.0.1]: https://github.com/<you>/<repo>/compare/v1.0.0...v1.0.1`, or
+     `…/releases/tag/v1.0.0` for the first release. The base comes from the `origin` remote; without one, no link. An old
+     `[Unreleased]: …` link is removed.
+   - If the file doesn't exist, it's created with the Keep a Changelog header.
+   - **Older changelogs:** a `CHANGELOG.md` that doesn't mention Keep a Changelog and has no `[Unreleased]` block keeps the
+     simple style: `## v1.0.1 · 2026-10-04` below its `# …` title.
 2. **The release commit.**
    ```sh
    git add -- CHANGELOG.md
@@ -60,7 +75,7 @@ The code is in `src/Tags/ReleaseDialog.cs`.
 
    <the notes>"
    ```
-   `--cleanup=verbatim` matters here. Without it, git would treat the `### 🌲 New` lines as comments (they start with `#`) and drop them from the tag message.
+   `--cleanup=verbatim` matters here. Without it, git would treat the `### Added` lines as comments (they start with `#`) and drop them from the tag message.
 4. **The log.** usagit jumps to the log, where the new commit shows up with its tag.
 
 ## Safety rules
