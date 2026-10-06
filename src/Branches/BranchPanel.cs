@@ -314,12 +314,12 @@ public static class BranchPanel
                     : null;
             }
 
-            // A feature branch: the merge commit is the feature's one line in the release notes, so it gets a 🌲 title
-            string feature = CommitOption.Load ().FirstOrDefault (o => o.Alias == "cfeature")?.Prefix ?? "🌲 ";
-            string? message = BranchDialogs.AskMessage (app, $"merge {branch.Name} into {current}",
-                $"{commits} along. The merge commit names the feature:\nit's the line release notes show for it.",
-                feature + ReleaseNotes.Humanize (branch.Name.Contains ('/') && branch.IsRemote ? branch.RemoteParts.Branch : branch.Name), "Merge");
-            return message is null ? null : new BranchConfirmed ("merge", [["merge", "--no-edit", "-m", message, branch.Name]]);
+            // Any other branch: the merge commit is the branch's one line in the release notes (or none, for internal work)
+            string? message = BranchDialogs.AskMerge (app, $"merge {branch.Name} into {current}",
+                $"{commits} along. The merge commit is the line release notes show for it,\nunder the heading of its type.",
+                branch.Name.Contains ('/') && branch.IsRemote ? branch.RemoteParts.Branch : branch.Name);
+            // --no-ff: always a merge commit, even when git could just move the branch forward; without one the line is lost
+            return message is null ? null : new BranchConfirmed ("merge", [["merge", "--no-ff", "--no-edit", "-m", message, branch.Name]]);
         }
 
         if (key == Key.U)
