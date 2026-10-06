@@ -33,7 +33,29 @@ since v1.0.0 · Enter edits these notes, adds them to CHANGELOG.md, commits and 
   The headings always come in this order. Adding a type is one line in `CommitTypes.Known` (`src/Commit/CommitOption.cs`):
   its fallback emoji, what it's for, and its heading. The emoji itself comes from your alias.
 - **📐 work, 🧼 cleanups, 📜 docs, 📦 packages and 🌒 releases stay out.** They're internal and not interesting for someone using the release.
-- **A merged feature branch counts once.** The history is read with `git log --first-parent`, so on `main` a merged branch is its single `🌲 Feature name` merge commit, not every 📐 step inside it.
+- **A merged branch counts once.** The history is read with `git log --first-parent`, so on `main` a merged branch is
+  its single merge commit. Nothing inside the branch counts, whatever its type.
+- **The merge picks the heading.** Merging a branch (`m` in the branch view) asks what it was. You pick a type, and
+  its emoji starts the merge message, so the merge lands under that heading:
+
+  ```
+  ○ 🌲 feature   → Added
+  ○ 🪦 remove    → Removed
+  ◉ 🪱 fix       → Fixed
+  ○ 🪄 change    → Changed
+  ○ ✨ polish    → Changed
+  ○ 🃏 asset     → Assets
+  ○ 📐 internal  stays out of release notes
+  ```
+
+  - **↑↓ in the message field** change the type, so you never leave the field.
+  - **The branch name picks the first choice:** `fix/…` (or `bugfix/`, `hotfix/`) → fix, `feature/…` → feature,
+    `assets/…` → asset, `change/…`, `remove/…`, `polish/…` likewise. Any other name starts on 📐 internal, so nothing
+    lands in the notes by accident.
+  - **📐 internal** is for work on something that isn't released yet, like polishing a feature merged after the
+    last tag.
+  - **Every such merge makes a merge commit** (`--no-ff`), even when git could just move `main` forward. Otherwise
+    the line would be lost.
 - **Older history still works.** Plain `Merge branch 'feature/x'` and GitHub `Merge pull request #… from user/x` merges count as features, with the branch name turned into a title (`feature/tag-view` → `Tag view`). Merges of `main`/`master`/`trunk` itself (catching up) are skipped.
 - **Order:** entries are listed oldest first, which reads more naturally in a changelog.
 - **An `## [Unreleased]` block** already in `CHANGELOG.md` (as rzeka has) is read too: its lines come first, and a line

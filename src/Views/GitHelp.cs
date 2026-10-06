@@ -99,7 +99,7 @@ public static class GitHelp
                 ("git describe --tags --abbrev=0 <tag>^", "preview: the tag before this one"),
                 ("git log <previous>..<tag>", "preview: every commit since the previous tag, the release notes"),
                 ("git tag --list --sort=-v:refname", "the newest vX.Y.Z, for the patch / minor / major suggestions"),
-                ("git log --first-parent --format=%s <last tag>..HEAD", "release notes: a merged feature branch counts as its one 🌲 merge commit"),
+                ("git log --first-parent --format=%s <last tag>..HEAD", "release notes: a merged branch counts as its one merge commit, under its type's heading"),
                 ("git remote get-url origin", "release: the base of the compare links in CHANGELOG.md")
             ],
             [
@@ -130,7 +130,7 @@ public static class GitHelp
                 ("R", "git branch -m <old> <new>", null),
                 ("d", "git branch -d <branch>", "-d refuses unmerged work, -D (\"Delete anyway\") doesn't"),
                 ("d", "git push origin --delete <branch>", "on a remote branch"),
-                ("m", "git merge --no-edit -m \"🌲 <Feature>\" <branch>", "a feature branch: the merge commit gets a feature title, its line in the release notes"),
+                ("m", "git merge --no-ff --no-edit -m \"<type emoji> <message>\" <branch>", "any other branch: the merge commit is its line in the release notes (📐: none); --no-ff: always a merge commit"),
                 ("m", "git merge --no-edit <branch>", "merging main: git's default message; --no-edit keeps git from opening an editor"),
                 ("m", "git merge --abort", "after conflicts, if you choose Abort merge"),
                 ("u", "git merge --ff-only <branch>", "catch up without a merge commit, when possible"),

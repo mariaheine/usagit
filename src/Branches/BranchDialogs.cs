@@ -1,5 +1,6 @@
 using System.Text;
 using Terminal.Gui.App;
+using Terminal.Gui.Input;
 
 namespace Usagit;
 
@@ -68,26 +69,61 @@ public static class BranchDialogs
         return result;
     }
 
-    /// <summary>Asks for a line of text (e.g. a merge message), pre-filled. Null when cancelled.</summary>
-    public static string? AskMessage (IApplication app, string title, string info, string initial, string button)
+    /// <summary>
+    ///     The merge of a feature branch: what kind of change it was, and the message. The type's emoji starts the message,
+    ///     and the release notes go by it: 🪱 lands under Fixed, 📐 (internal: work on something not released yet) stays
+    ///     out. Returns the whole message, or null when cancelled.
+    /// </summary>
+    public static string? AskMerge (IApplication app, string title, string info, string branch)
     {
+        List<(string Emoji, string Name, string? Notes)> types = MergeTypes ();
         string? result = null;
+
         using Dialog dialog = new () { Title = TerminalText.NormalizeEmoji (title) };
         Label infoLabel = new () { Text = info, X = 0, Y = 0 };
-        TextField field = new () { Text = initial, X = 0, Y = 3, Width = FieldWidth + 12 };
-        Label hint = new () { Text = "Enter confirm · Esc cancel", X = 0, Y = 5 };
-        dialog.Add (infoLabel, field, hint);
+        Label typeLabel = new () { Text = "what was it", X = 0, Y = 3 };
+        int nameWidth = types.Max (t => t.Name.Length);
+        OptionSelector typeSelector = new ()
+        {
+            X = 0, Y = 4,
+            Labels = types.Select (t => TerminalText.NormalizeEmoji (
+                    $"{t.Emoji} {t.Name.PadRight (nameWidth)}  {(t.Notes is null ? "stays out of release notes" : $"→ {t.Notes}")}"))
+                .ToList (),
+            Value = DefaultType (branch, types)
+        };
+        Label messageLabel = new () { Text = "message", X = 0, Y = Pos.Bottom (typeSelector) + 1 };
+        Label emojiLabel = new () { X = 0, Y = Pos.Bottom (messageLabel), Width = 3 };
+        TextField field = new () { Text = ReleaseNotes.Humanize (branch), X = 3, Y = Pos.Top (emojiLabel), Width = FieldWidth + 9 };
+        Label hint = new () { Text = "↑↓ pick the type · Enter merge · Esc cancel", X = 0, Y = Pos.Bottom (field) + 1 };
+        dialog.Add (infoLabel, typeLabel, typeSelector, messageLabel, emojiLabel, field, hint);
         dialog.AddButton (new Button { Title = "Cancel" });
-        Button ok = new () { Title = button };
+        Button ok = new () { Title = "Merge" };
         dialog.AddButton (ok);
+
+        string Emoji () => types[typeSelector.Value ?? 0].Emoji;
+        void ShowEmoji () => emojiLabel.Text = TerminalText.NormalizeEmoji (Emoji ());
+        ShowEmoji ();
+        typeSelector.ValueChanged += (_, _) => ShowEmoji ();
+
+        // ↑↓ in the message field pick the type, so the whole dialog works without leaving the field
+        field.KeyDown += (_, key) =>
+        {
+            if (key == Key.CursorUp || key == Key.CursorDown)
+            {
+                key.Handled = true;
+                int step = key == Key.CursorUp ? -1 : 1;
+                typeSelector.Value = ((typeSelector.Value ?? 0) + step + types.Count) % types.Count;
+            }
+        };
 
         void Confirm ()
         {
             if (field.Text.Trim ().Length == 0)
             {
+                field.SetFocus ();
                 return;
             }
-            result = field.Text.Trim ();
+            result = $"{Emoji ()} {field.Text.Trim ()}";
             app.RequestStop (dialog);
         }
         ok.Accepting += (_, e) => { e.Handled = true; Confirm (); };
@@ -95,6 +131,37 @@ public static class BranchDialogs
         field.SetFocus ();
         app.Run (dialog);
         return result;
+    }
+
+    /// <summary>Every commit type that has a release-notes heading, then 📐 internal (your cwork) that stays out.</summary>
+    private static List<(string Emoji, string Name, string? Notes)> MergeTypes ()
+    {
+        List<CommitOption> aliases = CommitOption.Load ();
+        string EmojiOf (string alias, string fallback) => aliases.FirstOrDefault (o => o.Alias == alias)?.Icon ?? fallback;
+
+        List<(string, string, string?)> types = CommitTypes.Known
+            .Where (k => k.Value.Notes is not null)
+            .Select (k => (EmojiOf (k.Key, k.Value.Emoji), k.Key[1..], k.Value.Notes))
+            .ToList ();
+        types.Add ((EmojiOf ("cwork", "📐"), "internal", null));
+        return types;
+    }
+
+    /// <summary>
+    ///     The type the branch name says: fix/… → fix, assets/… → asset, feature/… → feature, and so on. Anything else is
+    ///     internal, so nothing lands in the release notes by accident.
+    /// </summary>
+    private static int DefaultType (string branch, List<(string Emoji, string Name, string? Notes)> types)
+    {
+        string prefix = branch.Contains ('/') ? branch[..branch.IndexOf ('/')].ToLowerInvariant () : "";
+        prefix = prefix switch
+        {
+            "bugfix" or "hotfix" or "fixes" or "bug" => "fix",
+            "feat" or "features" => "feature",
+            _ => prefix.TrimEnd ('s')                      // assets → asset, changes → change
+        };
+        int match = types.FindIndex (t => t.Name == prefix && t.Notes is not null);
+        return match >= 0 ? match : types.Count - 1;      // the last one is internal
     }
 
     /// <summary>The merged branches with checkboxes (all ticked). Returns the ones to delete, or null when cancelled.</summary>
