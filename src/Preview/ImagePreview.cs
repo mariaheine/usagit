@@ -19,6 +19,8 @@ public static class ImagePreview
         PreviewTarget.Unstaged u => u.Path,
         PreviewTarget.Staged s => s.Path,
         PreviewTarget.Untracked n => n.Path,
+        PreviewTarget.CommitFile c => c.Path,
+        PreviewTarget.StashFileDiff f => f.Path,
         _ => null
     } is { } path && Extensions.Contains (Path.GetExtension (path)) ? path : null;
 
@@ -31,6 +33,11 @@ public static class ImagePreview
             PreviewTarget.Unstaged => (await GitBlob ($":{path}", ct), Disk (path)),
             // Staged: HEAD against the index (a staged rename was called something else in HEAD)
             PreviewTarget.Staged s => (await GitBlob ($"HEAD:{s.OrigPath ?? path}", ct), await GitBlob ($":{path}", ct)),
+            // A commit against its first parent, like its diff (a merge: against the branch it was merged into)
+            PreviewTarget.CommitFile c => (await GitBlob ($"{c.Hash}^:{c.OrigPath ?? path}", ct), await GitBlob ($"{c.Hash}:{path}", ct)),
+            // A stash's untracked files sit in its third parent; tracked ones compare with where the stash was made
+            PreviewTarget.StashFileDiff { IsUntracked: true } f => (null, await GitBlob ($"{f.Hash}^3:{path}", ct)),
+            PreviewTarget.StashFileDiff f => (await GitBlob ($"{f.Hash}^1:{path}", ct), await GitBlob ($"{f.Hash}:{path}", ct)),
             _ => (null, Disk (path))
         };
         if (before is not null && after is not null && before.AsSpan ().SequenceEqual (after))
