@@ -33,7 +33,8 @@ using IApplication app = Application.Create ();
 
 string graphAnsi = ColorGraph (RunGitGraph ().TrimEnd ('\n'));
 List<string> graphLines = AnsiParser.Strip (graphAnsi).Split ('\n').ToList ();   // plain text, for finding the hashes
-List<CommitOption> commitOptions = CommitOption.Load ();                          // your c… aliases from git config
+// Your c… aliases from git config; crelease stays out: it's tags → 🌒 release that makes the release commit
+List<CommitOption> commitOptions = CommitOption.Load ().Where (o => o.Alias != "crelease").ToList ();
 app.Init ();
 
 var mainThread = new SynchronizationContextScheduler (new TuiMainThreadContext (app));

@@ -6,7 +6,7 @@ The second row of the **tag view**, `🌒 release from HEAD`, makes a **release*
 2. commit it
 3. tag that commit with the new version
 
-Its emoji comes from your `crelease` alias.
+Its emoji comes from your `crelease` alias. That alias isn't in the commit view's list: a release commit is always made here, together with its changelog section and tag.
 
 ## The preview: release notes so far
 
