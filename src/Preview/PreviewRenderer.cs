@@ -59,6 +59,12 @@ public static class PreviewRenderer
             return r.Ok ? r.Text : r.StdErr;
         }
 
+        // An image: the picture itself instead of "Binary files differ" (the diff is still shown if chafa can't draw it)
+        if (ImagePreview.ImagePath (target) is { } image && await ImagePreview.RenderAsync (target, image, width, height, ct) is { } picture)
+        {
+            return picture;
+        }
+
         // `git diff --no-index` exits with 1 when the files differ, so judge by output, not exit code
         ProcessResult diff = await ProcessRunner.RunAsync ("git", DiffArgs (target), ct: ct);
         if (diff.StdOut.Length == 0)
