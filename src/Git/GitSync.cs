@@ -27,14 +27,22 @@ public static class GitSync
         GitEnvironment.Apply (psi);
 
         using Process proc = Process.Start (psi)!;
-        Task<string> output = proc.StandardOutput.ReadToEndAsync ();  // read both at once, so neither pipe fills up
-        Task<string> error = proc.StandardError.ReadToEndAsync ();
-        if (!proc.WaitForExit (timeout))
+
+        // Both pipes are read at once, so neither fills up, each on a thread of its own. Not ReadToEndAsync: that needs
+        // the thread pool, and this usually runs on the UI thread while Terminal.Gui holds its timer lock. Async work
+        // finishing then posts back to the UI and waits for that lock, a burst of it (deleting several branches) can
+        // take every pool thread, and the read only finished once .NET slowly added threads: seconds of frozen UI.
+        string output = "", error = "";
+        Thread outReader = new (() => output = proc.StandardOutput.ReadToEnd ()) { IsBackground = true };
+        Thread errReader = new (() => error = proc.StandardError.ReadToEnd ()) { IsBackground = true };
+        outReader.Start ();
+        errReader.Start ();
+        if (!proc.WaitForExit (timeout) || !outReader.Join (timeout) || !errReader.Join (timeout))
         {
             try { proc.Kill (); } catch { }
             return (-1, "", $"git {string.Join (' ', args)} took longer than {timeout.TotalSeconds:0} s");
         }
-        return (proc.ExitCode, output.Result, error.Result);
+        return (proc.ExitCode, output, error);
     }
 
     /// <summary>True when HEAD points straight at a commit instead of a branch (symbolic-ref fails then).</summary>

@@ -42,6 +42,9 @@ public static class ProcessRunner
             try { proc.Kill (); } catch { }
         }));
 
+        // ConfigureAwait (false) throughout: this is often started on the UI thread, and without it every step of reading
+        // the pipes would post back to the UI through Terminal.Gui, which waits for its timer lock while the UI is busy
+
         // Start reading before writing stdin, otherwise both sides can wait on full pipes forever
         Task<byte[]> stdout = ReadAllAsync (proc.StandardOutput.BaseStream, ct);
         Task<string> stderr = proc.StandardError.ReadToEndAsync (ct);
@@ -50,7 +53,7 @@ public static class ProcessRunner
         {
             try
             {
-                await proc.StandardInput.BaseStream.WriteAsync (stdin, ct);
+                await proc.StandardInput.BaseStream.WriteAsync (stdin, ct).ConfigureAwait (false);
             }
             catch (IOException)
             {
@@ -59,14 +62,14 @@ public static class ProcessRunner
             proc.StandardInput.Close ();
         }
 
-        await proc.WaitForExitAsync (ct);
-        return new ProcessResult (proc.ExitCode, await stdout, await stderr);
+        await proc.WaitForExitAsync (ct).ConfigureAwait (false);
+        return new ProcessResult (proc.ExitCode, await stdout.ConfigureAwait (false), await stderr.ConfigureAwait (false));
     }
 
     private static async Task<byte[]> ReadAllAsync (Stream stream, CancellationToken ct)
     {
         using MemoryStream ms = new ();
-        await stream.CopyToAsync (ms, ct);
+        await stream.CopyToAsync (ms, ct).ConfigureAwait (false);
         return ms.ToArray ();
     }
 }
