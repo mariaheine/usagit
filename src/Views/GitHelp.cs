@@ -120,6 +120,7 @@ public static class GitHelp
                 ("git for-each-ref --sort=-committerdate refs/heads refs/remotes", "the list; its %(upstream:track) field gives ↑ not pushed / ↓ not pulled"),
                 ("", "(the arrows compare with the remote as of the last fetch, f updates them)"),
                 ("git branch --merged HEAD", "which branches get ✓ merged"),
+                ("gh pr list --state all --json number,state,headRefName,headRefOid,url", "PR badges; a squash-merged PR whose branch is unchanged also counts as ✓ merged"),
                 ("git log HEAD..<branch>", "preview: what merging the branch would bring (A..B = in B, not in A)"),
                 ("git log <upstream>..HEAD", "preview of your branch: not pushed yet (and the other way round: not pulled)")
             ],
@@ -133,11 +134,14 @@ public static class GitHelp
                 ("m", "git merge --no-ff --no-edit -m \"<type emoji> <message>\" <branch>", "any other branch: the merge commit is its line in the release notes (📐: none); --no-ff: always a merge commit"),
                 ("m", "git merge --no-edit <branch>", "merging main: git's default message; --no-edit keeps git from opening an editor"),
                 ("m", "git merge --abort", "after conflicts, if you choose Abort merge"),
+                ("r", "git push -u origin <branch>", "first, when GitHub doesn't have the branch or all of it"),
+                ("r", "gh pr create --base main --head <branch> --title \"<type emoji> <title>\" --body-file -", "the title is the release-notes line once merged"),
+                ("r", "gh pr view <url> --web", "Open in browser"),
                 ("u", "git merge --ff-only <branch>", "catch up without a merge commit, when possible"),
                 ("u", "git merge-base --is-ancestor HEAD <branch>", "first: can it simply catch up?"),
                 ("p", "git push -u origin <branch>", "-u remembers origin/<branch> as its upstream"),
                 ("f", "git fetch --all --prune", "--prune forgets remote branches that were deleted there"),
-                ("c", "git branch -d <branch>", "for each ticked branch")
+                ("c", "git branch -d <branch>", "for each ticked branch (-D for squash-merged ones: git doesn't see them as merged)")
             ]),
 
         new (Shortcuts.Area.Stash, "stash",

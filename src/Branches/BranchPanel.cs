@@ -18,6 +18,8 @@ public static class BranchPanel
     {
         CollectibleDisposable Q = new ();
         List<BranchEntry> branches = [];
+        string? detachedAt = null;
+        Dictionary<string, PullRequestInfo> pullRequests = [];   // by branch name, from GitHub (empty without gh)
         List<BranchEntry?> rowBranch = [];        // per row: its branch, null for the new-branch row and the headings
         List<bool> rowSelectable = [];
 
@@ -68,49 +70,134 @@ public static class BranchPanel
             list,
             responses => responses.Subscribe (r =>
             {
-                string? selectedName = BranchAt (list.SelectedItem)?.Name;
-                int keep = list.SelectedItem ?? 0;
-                branches = r.Branches;
+                branches = MarkSquashMerged (r.Branches, pullRequests);
+                detachedAt = r.DetachedAt;
+                ShowRows ();
+            })
+        );
 
-                List<string> rows = [$" {Theme.Sgr (Theme.Header)}+ new branch from HEAD{Reset}"];
-                rowBranch = [null];
-                rowSelectable = [true];
-                if (r.DetachedAt is { } at)
+        // The rows from branches (+ PR badges), keeping the cursor on the same branch
+        void ShowRows ()
+        {
+            string? selectedName = BranchAt (list.SelectedItem)?.Name;
+            int keep = list.SelectedItem ?? 0;
+
+            List<string> rows = [$" {Theme.Sgr (Theme.Header)}+ new branch from HEAD{Reset}"];
+            rowBranch = [null];
+            rowSelectable = [true];
+            if (detachedAt is { } at)
+            {
+                rows.Add ($" {Theme.Sgr (Theme.Header)}●{Reset} {Theme.Sgr (Theme.UnstagedColor)}HEAD detached at {TerminalText.NormalizeEmoji (at)}{Reset}");
+                rowBranch.Add (null);
+                rowSelectable.Add (false);
+                rows.Add ($"   {Faint}you're on no branch: Enter on a branch takes you back{Reset}");
+                rowBranch.Add (null);
+                rowSelectable.Add (false);
+            }
+            AddGroup ("local", branches.Where (b => !b.IsRemote).ToList ());
+            AddGroup ("remote", branches.Where (b => b.IsRemote).ToList ());
+
+            list.SetAnsi (string.Join ('\n', rows), keepScroll: true);
+            int sameBranch = selectedName is null ? -1 : rowBranch.FindIndex (b => b?.Name == selectedName);
+            list.SelectedItem = null;                                          // so the next line always raises ValueChanged
+            list.SelectedItem = sameBranch >= 0 ? sameBranch : list.NearestSelectable (keep);
+
+            void AddGroup (string title, List<BranchEntry> group)
+            {
+                if (group.Count == 0)
                 {
-                    rows.Add ($" {Theme.Sgr (Theme.Header)}●{Reset} {Theme.Sgr (Theme.UnstagedColor)}HEAD detached at {TerminalText.NormalizeEmoji (at)}{Reset}");
-                    rowBranch.Add (null);
-                    rowSelectable.Add (false);
-                    rows.Add ($"   {Faint}you're on no branch: Enter on a branch takes you back{Reset}");
-                    rowBranch.Add (null);
-                    rowSelectable.Add (false);
+                    return;
                 }
-                AddGroup ("local", branches.Where (b => !b.IsRemote).ToList ());
-                AddGroup ("remote", branches.Where (b => b.IsRemote).ToList ());
+                rows.Add ($" {Faint}{title}{Reset}");
+                rowBranch.Add (null);
+                rowSelectable.Add (false);
 
-                list.SetAnsi (string.Join ('\n', rows), keepScroll: true);
-                int sameBranch = selectedName is null ? -1 : rowBranch.FindIndex (b => b?.Name == selectedName);
-                list.SelectedItem = null;                                          // so the next line always raises ValueChanged
-                list.SelectedItem = sameBranch >= 0 ? sameBranch : list.NearestSelectable (keep);
-
-                void AddGroup (string title, List<BranchEntry> group)
+                int width = group.Max (b => b.Name.GetColumns ());
+                foreach (BranchEntry b in group)
                 {
-                    if (group.Count == 0)
-                    {
-                        return;
-                    }
-                    rows.Add ($" {Faint}{title}{Reset}");
-                    rowBranch.Add (null);
-                    rowSelectable.Add (false);
+                    rows.Add (Render (b, width, b.IsRemote ? null : pullRequests.GetValueOrDefault (b.Name)));
+                    rowBranch.Add (b);
+                    rowSelectable.Add (true);
+                }
+            }
+        }
 
-                    int width = group.Max (b => b.Name.GetColumns ());
-                    foreach (BranchEntry b in group)
+        // ── Pull requests ───────────────────────────────────────────────────
+
+        // Entering the branch view, a fetch, or a new PR → ask GitHub for the PRs (a network call, so not on every reload)
+        Q += rzeka.Loom<ViewSelected, PullRequestsRequest> (
+            list,
+            views => views.Where (v => v.View == AppView.Branches).Select (_ => new PullRequestsRequest ())
+        );
+        Q += rzeka.Loom<GitActionResponse, PullRequestsRequest> (
+            list,
+            done => done.Where (r => r.Request.Description == "fetch").Select (_ => new PullRequestsRequest ())
+        );
+        Q += rzeka.Loom<PullRequestResponse, PullRequestsRequest> (list, created => created.Select (_ => new PullRequestsRequest ()));
+
+        // PullRequestsRequest → gh pr list → PullRequestsResponse (given up after a while: offline shouldn't hang anything)
+        Q += rzeka.Shuttle<PullRequestsRequest, PullRequestsResponse> (
+            list,
+            reqs => reqs
+                .Select (req => Observable.FromAsync (async ct =>
+                {
+                    using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource (ct);
+                    timeout.CancelAfter (TimeSpan.FromSeconds (15));
+                    try
                     {
-                        rows.Add (Render (b, width));
-                        rowBranch.Add (b);
-                        rowSelectable.Add (true);
+                        return new PullRequestsResponse (req, true, await PullRequests.ListAsync (timeout.Token));
                     }
+                    catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                    {
+                        return new PullRequestsResponse (req, false, []);
+                    }
+                }))
+                .Switch ()
+        );
+
+        // PullRequestsResponse → badges and squash-merged branches
+        Q += rzeka.Weave<PullRequestsResponse> (
+            list,
+            responses => responses
+                .Where (r => r.WasSuccessful)
+                .Subscribe (r =>
+                {
+                    pullRequests = r.ByBranch;
+                    branches = MarkSquashMerged (branches, pullRequests);
+                    ShowRows ();
+                })
+        );
+
+        // PullRequestRequest → git push (if needed) + gh pr create → PullRequestResponse. Concat: never cancelled halfway
+        Q += rzeka.Shuttle<PullRequestRequest, PullRequestResponse> (
+            list,
+            reqs => reqs
+                .Select (req => Observable.FromAsync (async ct =>
+                {
+                    (bool ok, string message) = await PullRequests.CreateAsync (req, ct);
+                    return new PullRequestResponse (req, ok, message);
+                }))
+                .Concat ()
+        );
+
+        // PullRequestResponse → its link (or the error); a push changed the branch's upstream → reload the list
+        Q += rzeka.Weave<PullRequestResponse> (
+            list,
+            responses => responses.Subscribe (r =>
+            {
+                if (!r.WasSuccessful)
+                {
+                    MessageBox.ErrorQuery (app, "pull request failed", r.Message, "OK");
+                }
+                else if (MessageBox.Query (app, "pull request", $"Created:\n{r.Message}", "Open in browser", "OK") == 0)
+                {
+                    PullRequests.OpenInBrowser (r.Message);
                 }
             })
+        );
+        Q += rzeka.Loom<PullRequestResponse, BranchesRequest> (
+            list,
+            done => done.Where (r => r.Request.Push).Select (_ => new BranchesRequest ())
         );
 
         // ── Preview ─────────────────────────────────────────────────────────
@@ -154,6 +241,16 @@ public static class BranchPanel
                 .Select (_ => new CommitJumpRequested (BranchAt (list.SelectedItem)!.Commit))
         );
 
+        // r → the pull request dialog → PullRequestRequest
+        Q += rzeka.Strand (
+            list,
+            keys.Where (k => k == Key.R)
+                .Do (k => k.Handled = true)
+                .Select (_ => AskPullRequest (app, BranchAt (list.SelectedItem), branches, pullRequests))
+                .Where (req => req is not null)
+                .Select (req => req!)
+        );
+
         // Enter / n / R / d / m / p / f / c → a dialog or confirmation → BranchConfirmed
         Key[] actionKeys = [Key.N, Key.R.WithShift, Key.D, Key.M, Key.U, Key.P, Key.F, Key.C];
         Q += rzeka.Strand (
@@ -192,8 +289,8 @@ public static class BranchPanel
         return Q;
     }
 
-    /// <summary>"● name   ↑2 ↓1  ✓ merged   3 days ago": current marker, name, upstream status, merged, date.</summary>
-    private static string Render (BranchEntry b, int width)
+    /// <summary>"● name   ↑2 ↓1  ✓ merged  PR #12   3 days ago": current marker, name, upstream status, merged, PR, date.</summary>
+    private static string Render (BranchEntry b, int width, PullRequestInfo? pr)
     {
         string marker = b.IsCurrent ? $"{Theme.Sgr (Theme.Header)}●{Reset}" : " ";
         string name = $"{Theme.Sgr (b.IsMain ? Theme.MainBranchColor : Theme.BranchColor)}{b.Name}{Reset}{new string (' ', width - b.Name.GetColumns ())}";
@@ -211,9 +308,17 @@ public static class BranchPanel
         {
             status.Add ($"{Faint}upstream gone{Reset}");
         }
-        if (b.Merged)
+        if (b.IsDone)
         {
             status.Add ($"{Faint}✓ merged{Reset}");
+        }
+        if (pr is { IsOpen: true })
+        {
+            status.Add ($"{Theme.Sgr (Theme.StagedColor)}PR #{pr.Number}{Reset}");
+        }
+        else if (pr is not null)
+        {
+            status.Add ($"{Faint}PR #{pr.Number} {(pr.IsMerged ? "merged" : "closed")}{Reset}");
         }
 
         return $" {marker} {name}  {string.Join (" ", status)}{(status.Count > 0 ? "  " : "")}{Faint}{b.Date}{Reset}";
@@ -433,7 +538,7 @@ public static class BranchPanel
     private static BranchConfirmed? CleanUp (IApplication app, List<BranchEntry> all, string current)
     {
         // Never offer main/master/trunk, even when they're behind the current branch
-        List<BranchEntry> merged = all.Where (b => b.Merged && !b.IsMain).ToList ();
+        List<BranchEntry> merged = all.Where (b => b.IsDone && !b.IsMain).ToList ();
         if (merged.Count == 0)
         {
             MessageBox.Query (app, "clean up", $"No merged branches: every other branch has something {current} doesn't.", "OK");
@@ -441,8 +546,76 @@ public static class BranchPanel
         }
 
         List<string>? chosen = BranchDialogs.ChooseMerged (app, current, merged);
+        // -D for squash-merged ones: git doesn't see them as merged, but their PR's merge has exactly this work
+        HashSet<string> squashed = [.. merged.Where (b => !b.Merged).Select (b => b.Name)];
         return chosen is { Count: > 0 }
-            ? new BranchConfirmed ("delete branches", chosen.Select (name => new[] { "branch", "-d", name }).ToList ())
+            ? new BranchConfirmed ("delete branches", chosen.Select (name => new[] { "branch", squashed.Contains (name) ? "-D" : "-d", name }).ToList ())
             : null;
+    }
+
+    /// <summary>
+    ///     Marks local branches whose pull request was merged on GitHub while git doesn't count them as merged (a squash
+    ///     merge makes a new commit). Only when the branch is still exactly what the PR had: later commits aren't merged.
+    /// </summary>
+    private static List<BranchEntry> MarkSquashMerged (List<BranchEntry> all, Dictionary<string, PullRequestInfo> pullRequests) =>
+        all.Select (b => b with
+            {
+                SquashMerged = !b.IsRemote && !b.IsCurrent && !b.Merged
+                               && pullRequests.TryGetValue (b.Name, out PullRequestInfo? pr)
+                               && pr.IsMerged && pr.HeadCommit.StartsWith (b.Commit, StringComparison.Ordinal)
+            })
+            .ToList ();
+
+    /// <summary>
+    ///     r: a pull request for the branch into main. Pushes it first when GitHub doesn't have it, or not all of it.
+    ///     The title gets the type's emoji like a merge message, so the merge lands under the right release-notes heading.
+    /// </summary>
+    private static PullRequestRequest? AskPullRequest (IApplication app, BranchEntry? branch, List<BranchEntry> all,
+        Dictionary<string, PullRequestInfo> pullRequests)
+    {
+        if (branch is null || branch.IsRemote)
+        {
+            MessageBox.Query (app, "pull request", "Select a local branch to open a pull request for.", "OK");
+            return null;
+        }
+        if (branch.IsMain)
+        {
+            MessageBox.Query (app, "pull request", $"{branch.Name} is where pull requests go: select the branch with the work.", "OK");
+            return null;
+        }
+        string? remote = Remote ();
+        if (PullRequests.WhyNot (remote) is { } why)
+        {
+            MessageBox.Query (app, "pull request", why, "OK");
+            return null;
+        }
+        if (pullRequests.TryGetValue (branch.Name, out PullRequestInfo? open) && open.IsOpen)
+        {
+            if (MessageBox.Query (app, "pull request", $"PR #{open.Number} is already open for {branch.Name}.\nNew commits go into it with a push (p).",
+                    "Open in browser", "OK") == 0)
+            {
+                PullRequests.OpenInBrowser (open.Url);
+            }
+            return null;
+        }
+
+        string? target = all.FirstOrDefault (b => !b.IsRemote && b.IsMain)?.Name;
+        string range = target is null ? branch.Name : $"{target}..{branch.Name}";
+        string[] commits = GitSync.Run ("log", "--reverse", "--format=%s", range).Output.Split ('\n', StringSplitOptions.RemoveEmptyEntries);
+        if (commits.Length == 0)
+        {
+            MessageBox.Query (app, "pull request", $"{branch.Name} has nothing that {target} doesn't.", "OK");
+            return null;
+        }
+
+        bool push = branch.Upstream is null || branch.Ahead > 0;
+        string pushing = branch.Upstream is null ? $"It's pushed to {remote} first." : branch.Ahead > 0 ? $"Its {branch.Ahead} new commit(s) are pushed first." : "";
+        string count = commits.Length == 1 ? "1 commit" : $"{commits.Length} commits";
+        (string Title, string Body)? answer = BranchDialogs.AskPullRequest (app,
+            $"pull request {branch.Name} → {target ?? "the default branch"}",
+            $"{count}. {pushing}\nThe title is the line release notes show for it, once merged.",
+            branch.Name,
+            string.Join ('\n', commits.Select (c => $"- {TerminalText.NormalizeEmoji (c)}")));
+        return answer is { } a ? new PullRequestRequest (branch.Name, target, remote!, push, a.Title, a.Body) : null;
     }
 }

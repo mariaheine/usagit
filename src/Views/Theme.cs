@@ -4,10 +4,15 @@ using Color = Terminal.Gui.Drawing.Color;
 
 namespace Usagit;
 
-/// <summary>usagit's colors: one dark grey for the whole app, and diff tints mixed to sit on top of it.</summary>
+/// <summary>usagit's colors: the terminal's own background for the whole app, and diff tints mixed to sit on top of it.</summary>
 public static class Theme
 {
-    public static readonly Color Background = new (0x26, 0x26, 0x26);
+    // Color.None draws nothing behind the text, so the terminal's background (and its transparency) shows through
+    public static readonly Color Background = Color.None;
+    // public static readonly Color Background = new (0x26, 0x26, 0x26);   // the old solid dark grey
+
+    // What Background roughly looks like, for color math: Color.None has no RGB to fade towards
+    public static readonly Color BackgroundTone = new (0x26, 0x26, 0x26);
     public static readonly Color Foreground = new (0xd0, 0xd0, 0xd0);
     public static readonly Color SelectionBackground = new (0x44, 0x44, 0x4c);
     public static readonly Color SelectionForeground = new (0xff, 0xff, 0xff);
@@ -51,7 +56,7 @@ public static class Theme
     public static Color Dimmed (Color c, double amount)
     {
         int Mix (int from, int to) => (int)Math.Round (from + (to - from) * amount);
-        return new Color (Mix (c.R, Background.R), Mix (c.G, Background.G), Mix (c.B, Background.B));
+        return new Color (Mix (c.R, BackgroundTone.R), Mix (c.G, BackgroundTone.G), Mix (c.B, BackgroundTone.B));
     }
 
     public static Color Dimmed (string hex, double amount) => Dimmed (new Color (hex), amount);

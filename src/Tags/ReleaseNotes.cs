@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -26,8 +27,13 @@ public static class ReleaseNotes
     {
         string previous = GitSync.Run ("describe", "--tags", "--abbrev=0", "HEAD").Output.Trim ();
         string range = previous.Length > 0 ? $"{previous}..HEAD" : "HEAD";
-        string[] subjects = GitSync.Run ("log", "--first-parent", "--format=%s", range).Output
-            .Split ('\n', StringSplitOptions.RemoveEmptyEntries);
+        // Subject and body (a GitHub merge commit keeps the PR title in its body), commits split by \x1e
+        (string Subject, string Body)[] commits = GitSync.Run ("log", "--first-parent", "--format=%s%x1f%b%x1e", range).Output
+            .Split ('\x1e', StringSplitOptions.RemoveEmptyEntries)
+            .Select (c => c.Trim ('\n').Split ('\x1f'))
+            .Where (f => f[0].Length > 0)
+            .Select (f => (f[0], f.Length > 1 ? f[1] : ""))
+            .ToArray ();
 
         List<(string Emoji, string Heading)> types = Types ();
         Dictionary<string, List<string>> sections = [];
@@ -40,9 +46,9 @@ public static class ReleaseNotes
                 Add (sections, heading, text);
             }
         }
-        foreach (string subject in subjects.Reverse ())       // oldest first reads more naturally in a changelog
+        foreach ((string subject, string body) in commits.Reverse ())       // oldest first reads more naturally in a changelog
         {
-            if (Classify (subject, types) is { } entry)
+            if (Classify (subject, body, types) is { } entry)
             {
                 Add (sections, entry.Heading, entry.Text);
             }
@@ -71,8 +77,23 @@ public static class ReleaseNotes
     }
 
     /// <summary>Which heading a commit subject goes under, and its text without the emoji. Null = not in the notes.</summary>
-    private static (string Heading, string Text)? Classify (string subject, List<(string Emoji, string Heading)> types)
+    private static (string Heading, string Text)? Classify (string subject, string body, List<(string Emoji, string Heading)> types)
     {
+        // A pull request merged on GitHub with a merge commit: its title (usagit's r gives it a type emoji) is the
+        // body's first line. A squash merge needs nothing special: the title is the subject, "🪱 Title (#12)"
+        Match pr = Regex.Match (subject, @"^Merge pull request #(\d+) from ");
+        if (pr.Success && body.Split ('\n').Select (l => l.Trim ()).FirstOrDefault (l => l.Length > 0) is { } prTitle)
+        {
+            if (Classify (prTitle, "", types) is { } typed)
+            {
+                return (typed.Heading, $"{typed.Text} (#{pr.Groups[1].Value})");
+            }
+            if (Rune.GetUnicodeCategory (Rune.GetRuneAt (prTitle, 0)) == UnicodeCategory.OtherSymbol)
+            {
+                return null;                                // another type (📐 internal, …): stays out like its commits
+            }
+        }
+
         foreach ((string emoji, string heading) in types)
         {
             if (subject.StartsWith (emoji))
@@ -81,7 +102,7 @@ public static class ReleaseNotes
             }
         }
 
-        // Older history: plain merges of feature branches and GitHub pull requests count as features
+        // Older history: plain merges of feature branches, and GitHub pull requests without a type, count as features
         Match m;
         if ((m = Regex.Match (subject, @"Merge pull request #\d+ from [^/\s]+/(\S+)")).Success
             || (m = Regex.Match (subject, @"^Merge branch '([^']+)'(?: into \S+)?$")).Success)

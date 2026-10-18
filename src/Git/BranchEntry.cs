@@ -24,6 +24,16 @@ public sealed record BranchEntry (
 
     public bool IsMain => Regex.IsMatch (Name, @"^(?:[^/]+/)?(main|master|trunk)$");
 
+    /// <summary>
+    ///     Its pull request was squash-merged on GitHub: the work is in main, but as a new commit, so git doesn't see the
+    ///     branch as merged (and git branch -d refuses it). Set from the PR list, only while the branch is exactly
+    ///     what was merged.
+    /// </summary>
+    public bool SquashMerged { get; init; }
+
+    /// <summary>Safe to delete: merged by git's measure, or squash-merged on GitHub.</summary>
+    public bool IsDone => Merged || SquashMerged;
+
     /// <summary>For origin/feature: the remote ("origin") and the branch name on it ("feature").</summary>
     public (string Remote, string Branch) RemoteParts
     {

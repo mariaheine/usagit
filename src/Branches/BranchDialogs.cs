@@ -74,10 +74,21 @@ public static class BranchDialogs
     ///     and the release notes go by it: 🪱 lands under Fixed, 📐 (internal: work on something not released yet) stays
     ///     out. Returns the whole message, or null when cancelled.
     /// </summary>
-    public static string? AskMerge (IApplication app, string title, string info, string branch)
+    public static string? AskMerge (IApplication app, string title, string info, string branch) =>
+        AskTyped (app, title, info, branch, "Merge", null)?.Message;
+
+    /// <summary>
+    ///     A pull request: the type and title like a merge (its title becomes the merge's line in the release notes),
+    ///     plus its description. Null when cancelled.
+    /// </summary>
+    public static (string Title, string Body)? AskPullRequest (IApplication app, string title, string info, string branch, string body) =>
+        AskTyped (app, title, info, branch, "Create", body) is { } r ? (r.Message, r.Body ?? "") : null;
+
+    /// <summary>The type list and a message field (↑↓ in it pick the type), and a multi-line body when one is given.</summary>
+    private static (string Message, string? Body)? AskTyped (IApplication app, string title, string info, string branch, string button, string? body)
     {
         List<(string Emoji, string Name, string? Notes)> types = MergeTypes ();
-        string? result = null;
+        (string Message, string? Body)? result = null;
 
         using Dialog dialog = new () { Title = TerminalText.NormalizeEmoji (title) };
         Label infoLabel = new () { Text = info, X = 0, Y = 0 };
@@ -91,13 +102,29 @@ public static class BranchDialogs
                 .ToList (),
             Value = DefaultType (branch, types)
         };
-        Label messageLabel = new () { Text = "message", X = 0, Y = Pos.Bottom (typeSelector) + 1 };
+        Label messageLabel = new () { Text = body is null ? "message" : "title", X = 0, Y = Pos.Bottom (typeSelector) + 1 };
         Label emojiLabel = new () { X = 0, Y = Pos.Bottom (messageLabel), Width = 3 };
         TextField field = new () { Text = ReleaseNotes.Humanize (branch), X = 3, Y = Pos.Top (emojiLabel), Width = FieldWidth + 9 };
-        Label hint = new () { Text = "↑↓ pick the type · Enter merge · Esc cancel", X = 0, Y = Pos.Bottom (field) + 1 };
-        dialog.Add (infoLabel, typeLabel, typeSelector, messageLabel, emojiLabel, field, hint);
+        dialog.Add (infoLabel, typeLabel, typeSelector, messageLabel, emojiLabel, field);
+
+#pragma warning disable CS0618 // TextView is obsolete in 2.5, but it's still the multi-line editor that ships with Terminal.Gui
+        TextView? bodyView = null;
+        if (body is not null)
+        {
+            Label bodyLabel = new () { Text = "description", X = 0, Y = Pos.Bottom (field) + 1 };
+            bodyView = new TextView { Text = body, X = 0, Y = Pos.Bottom (bodyLabel), Width = FieldWidth + 12, Height = 8, WordWrap = true };
+            dialog.Add (bodyLabel, bodyView);
+        }
+#pragma warning restore CS0618
+        string confirmKeys = body is null ? "Enter" : "Enter (in the title) or Ctrl+S";
+        Label hint = new ()
+        {
+            Text = $"↑↓ pick the type · {confirmKeys} {button.ToLowerInvariant ()} · Esc cancel",
+            X = 0, Y = Pos.Bottom ((View?) bodyView ?? field) + 1
+        };
+        dialog.Add (hint);
         dialog.AddButton (new Button { Title = "Cancel" });
-        Button ok = new () { Title = "Merge" };
+        Button ok = new () { Title = button };
         dialog.AddButton (ok);
 
         string Emoji () => types[typeSelector.Value ?? 0].Emoji;
@@ -123,11 +150,19 @@ public static class BranchDialogs
                 field.SetFocus ();
                 return;
             }
-            result = $"{Emoji ()} {field.Text.Trim ()}";
+            result = ($"{Emoji ()} {field.Text.Trim ()}", bodyView?.Text?.Replace ("\r\n", "\n").Trim ());
             app.RequestStop (dialog);
         }
         ok.Accepting += (_, e) => { e.Handled = true; Confirm (); };
         field.Accepting += (_, e) => { e.Handled = true; Confirm (); };
+        dialog.KeyDown += (_, key) =>
+        {
+            if (key == Key.S.WithCtrl)
+            {
+                key.Handled = true;
+                Confirm ();
+            }
+        };
         field.SetFocus ();
         app.Run (dialog);
         return result;

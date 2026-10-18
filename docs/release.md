@@ -56,6 +56,21 @@ since v1.0.0 · Enter edits these notes, adds them to CHANGELOG.md, commits and 
     last tag.
   - **Every such merge makes a merge commit** (`--no-ff`), even when git could just move `main` forward. Otherwise
     the line would be lost.
+- **A pull request works the same way.** `r` in the branch view opens the same dialog: the type and the title (it
+  becomes the PR title), plus a description pre-filled with the branch's commits. usagit pushes the branch first if
+  GitHub doesn't have all of it, then runs `gh pr create` (the [GitHub CLI](https://cli.github.com/), logged in).
+  How the PR is merged on GitHub decides what lands on `main`:
+
+  | GitHub's merge button | On `main` | Release notes |
+  |---|---|---|
+  | Create a merge commit | `Merge pull request #12 from …`, with the PR title in the body | the title's type and text, plus `(#12)` |
+  | Squash and merge | `🪱 Gif preview plays its first frame (#12)` | the subject, as for any commit |
+  | Rebase and merge | every commit of the branch | not supported: use one of the other two |
+
+  A PR title without a type emoji counts as **Added**, named after the branch, as for old merges.
+- **PRs in the branch list.** Branches show their PR: `PR #12` while it's open, `PR #12 merged` or `closed` after.
+  A squash-merged branch also gets `✓ merged`, since git can't tell (the squash is a new commit), as long as the
+  branch is still exactly what the PR had. `c` then deletes it with `git branch -D`.
 - **Older history still works.** Plain `Merge branch 'feature/x'` and GitHub `Merge pull request #… from user/x` merges count as features, with the branch name turned into a title (`feature/tag-view` → `Tag view`). Merges of `main`/`master`/`trunk` itself (catching up) are skipped.
 - **Order:** entries are listed oldest first, which reads more naturally in a changelog.
 - **An `## [Unreleased]` block** already in `CHANGELOG.md` (as rzeka has) is read too: its lines come first, and a line

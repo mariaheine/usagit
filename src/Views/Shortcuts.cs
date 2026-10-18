@@ -17,7 +17,7 @@ public static class Shortcuts
         (Area.Log, "log", [("Enter", "open commit / follow junction"), ("h", "HEAD here"), ("t", "tag commit"), ("⇧↑↓", "scroll summary"), ("← Esc", "menu")]),
         (Area.Files, "commit files", [("↑↓", "choose file"), ("⇧↑↓", "scroll diff"), ("← Esc", "back to log")]),
         (Area.Tags, "tags", [("Enter", "new tag / show in log"), ("p", "push"), ("d", "delete"), ("⇧↑↓", "scroll"), ("← Esc", "menu")]),
-        (Area.Branches, "branches", [("Enter", "switch"), ("n", "new"), ("R", "rename"), ("d", "delete"), ("m", "merge into current"), ("u", "update from"),
+        (Area.Branches, "branches", [("Enter", "switch"), ("n", "new"), ("R", "rename"), ("d", "delete"), ("m", "merge into current"), ("r", "pull request"), ("u", "update from"),
             ("p", "push"), ("f", "fetch"), ("c", "clean up merged"), ("g", "show in log"), ("← Esc", "menu")]),
         (Area.Stash, "stash", [("Enter", "files"), ("a", "apply"), ("p", "pop"), ("d", "drop"), ("b", "branch"), ("⇧↑↓", "scroll diff"), ("← Esc", "menu")]),
         (Area.StashFiles, "stash files", [("↑↓", "choose file"), ("Enter r", "restore this file"), ("⇧↑↓", "scroll diff"), ("← Esc", "back to stashes")]),

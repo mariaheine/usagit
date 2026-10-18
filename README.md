@@ -33,7 +33,7 @@ Start `usagit` inside a git repository. The menu on the left switches between th
 | commit | commit with your `c…` emoji aliases, amend, reword |
 | log | the graph; Enter opens a commit, h moves HEAD, t tags |
 | tags | tags, and 🌒 release: changelog, release commit and tag in one go |
-| branches | switch, create, merge, update, push, fetch, clean up merged branches |
+| branches | switch, create, merge, pull requests (with `gh`), update, push, fetch, clean up merged branches |
 | stash | stashes, and bringing back single files from them |
 | files | is a file tracked, and why is it ignored; untrack, ignore, a file's history |
 

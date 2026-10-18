@@ -736,15 +736,45 @@ Q += rzeka.Strand (
 
 // ── Graph reload ────────────────────────────────────────────────────────────
 
-// The title line: usagit's version and the branch you're on, kept current after git actions and outside changes
-void UpdateTitle ()
-{
-    window.Title = $"° usagit {version} · ⎇ {CurrentBranch ()} °";
-    titleLabel.Text = window.Title;           // the green copy on top
-}
-UpdateTitle ();
-Q += rzeka.Weave<GitActionResponse> (window, done => done.Subscribe (_ => UpdateTitle ()));
-Q += rzeka.Weave<RepoChanged> (window, changes => changes.Where (c => c.History).Subscribe (_ => UpdateTitle ()));
+// The title line: usagit's version and the branch you're on, kept current after git actions and outside changes.
+// Asked asynchronously like everything else: a synchronous git call on the UI thread here, once per git action, was
+// what froze usagit after deleting several branches at once
+Q += rzeka.Strand (window, Observable.Return (new CurrentBranchRequest ()));      // once at startup
+Q += rzeka.Loom<GitActionResponse, CurrentBranchRequest> (window, done => done.Select (_ => new CurrentBranchRequest ()));
+Q += rzeka.Loom<RepoChanged, CurrentBranchRequest> (
+    window,
+    changes => changes.Where (c => c.History).Select (_ => new CurrentBranchRequest ())
+);
+
+// CurrentBranchRequest → git branch --show-current (or the commit, when detached) → CurrentBranchResponse
+Q += rzeka.Shuttle<CurrentBranchRequest, CurrentBranchResponse> (
+    window,
+    reqs => reqs
+        .Select (req => Observable.FromAsync (async ct =>
+        {
+            ProcessResult branch = await ProcessRunner.RunAsync ("git", ["branch", "--show-current"], ct: ct);
+            string name = branch.Text.Trim ();
+            if (branch.Ok && name.Length == 0)
+            {
+                ProcessResult head = await ProcessRunner.RunAsync ("git", ["rev-parse", "--short", "HEAD"], ct: ct);
+                name = $"detached at {head.Text.Trim ()}";
+            }
+            return new CurrentBranchResponse (req, branch.Ok, name);
+        }))
+        .Switch ()
+);
+
+// CurrentBranchResponse → the title
+Q += rzeka.Weave<CurrentBranchResponse> (
+    window,
+    responses => responses
+        .Where (r => r.WasSuccessful)
+        .Subscribe (r =>
+        {
+            window.Title = $"° usagit {version} · ⎇ {r.Branch} °";
+            titleLabel.Text = window.Title;   // the green copy on top
+        })
+);
 
 // Changes made outside usagit (another terminal, your editor, an IDE) → RepoChanged
 Q += rzeka.Strand (window, RepoWatcher.Changes ());
@@ -822,13 +852,6 @@ static string AppVersion ()
         .OfType<System.Reflection.AssemblyInformationalVersionAttribute> ()
         .FirstOrDefault ()?.InformationalVersion;
     return info?.Split ('+')[0] ?? "?";
-}
-
-// The branch HEAD is on, or "detached at <commit>" when it points straight at a commit
-static string CurrentBranch ()
-{
-    string branch = GitSync.Run ("branch", "--show-current").Output.Trim ();
-    return branch.Length > 0 ? branch : $"detached at {GitSync.Run ("rev-parse", "--short", "HEAD").Output.Trim ()}";
 }
 
 // The hash right after the graph drawing (labels later in the line can contain hex-looking branch names)
