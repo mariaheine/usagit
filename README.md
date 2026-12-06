@@ -1,5 +1,7 @@
 # usagit
-🎠 Terminal tool for daily git usage
+🎠 Terminal tool for daily git usage, written by Lanugage.
+
+![usagit](./docs/usagit.png)
 
 A small TUI around the git commands you use every day: staging, committing with emoji commit types, a colored
 graph of the history, tags and releases, branches, stashes, and finding out whether (and why) a file is tracked.
